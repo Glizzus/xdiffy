@@ -1,0 +1,11 @@
+{
+  "description": "A row and a column inserted in the same edit.",
+  "args": [],
+  "expect": [
+    "rows inserted: 7",
+    "columns inserted: B"
+  ],
+  "absent": [
+    "\n~ "
+  ]
+}

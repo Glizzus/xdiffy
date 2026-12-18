@@ -1,0 +1,10 @@
+{
+  "description": "Rows and cells without r= attributes (positions are implied).",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@"
+  ]
+}

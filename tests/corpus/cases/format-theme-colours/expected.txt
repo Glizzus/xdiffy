@@ -1,0 +1,6 @@
+--- old.xlsx
++++ new.xlsx
+sheet: 1 modified · formatting: 1 cell
+
+@@ sheet: Sheet @@
+~ format A1: color auto → #70AD47; fill #B4C7E7 → #8FAADC

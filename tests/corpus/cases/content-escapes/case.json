@@ -1,0 +1,8 @@
+{
+  "description": "Newlines, tabs, quotes, pipes and backticks are escaped, one cell stays one line.",
+  "args": [],
+  "expect": [
+    "\"line1\\nline2\\t\\\"quoted\\\" a|b `code`\""
+  ],
+  "absent": []
+}

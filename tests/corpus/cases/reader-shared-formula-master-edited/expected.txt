@@ -1,0 +1,10 @@
+--- old.xlsx
++++ new.xlsx
+sheet: 1 modified · cells: 5 changed
+
+@@ sheet: Sheet @@
+~ B1: =A1*$A$1+SUM(A$1:A1) → =A1*$A$2+SUM(A$1:A1)
+~ B2: =A2*$A$1+SUM(A$1:A2) → =A2*$A$2+SUM(A$1:A2)
+~ B3: =A3*$A$1+SUM(A$1:A3) → =A3*$A$2+SUM(A$1:A3)
+~ B4: =A4*$A$1+SUM(A$1:A4) → =A4*$A$2+SUM(A$1:A4)
+~ B5: =A5*$A$1+SUM(A$1:A5) → =A5*$A$2+SUM(A$1:A5)

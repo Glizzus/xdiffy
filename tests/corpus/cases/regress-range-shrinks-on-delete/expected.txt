@@ -1,0 +1,7 @@
+--- old.xlsx
++++ new.xlsx
+sheet: 1 modified · cells: 2 removed · rows: -1
+
+@@ sheet: Other @@
+  rows deleted: 4 (old numbering)
+- row 4: A4 "r4" | B4 4

@@ -1,0 +1,13 @@
+{
+  "description": "A row inserted the way Excel does it (formulas below adjusted): exactly one insertion, no other noise.",
+  "args": [],
+  "expect": [
+    "rows inserted: 7",
+    "+ row 7: A7 \"Sprocket\"",
+    "rows: +1"
+  ],
+  "absent": [
+    "\n~ ",
+    "\n- "
+  ]
+}

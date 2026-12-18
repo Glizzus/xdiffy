@@ -1,0 +1,10 @@
+{
+  "description": "Shared strings versus inline strings.",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@"
+  ]
+}

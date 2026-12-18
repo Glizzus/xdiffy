@@ -1,0 +1,8 @@
+{
+  "description": "A print area set.",
+  "args": [],
+  "expect": [
+    "Print Area"
+  ],
+  "absent": []
+}

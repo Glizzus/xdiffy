@@ -1,0 +1,8 @@
+{
+  "description": "Three braces are flagged.",
+  "args": [],
+  "expect": [
+    "! Sheet!F1: three braces where two are expected"
+  ],
+  "absent": []
+}

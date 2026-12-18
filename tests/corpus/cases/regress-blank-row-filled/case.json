@@ -1,0 +1,11 @@
+{
+  "description": "A cell typed into a previously blank row between content is a cell, not a deleted and an inserted row.",
+  "args": [],
+  "expect": [
+    "+ A3: \"Reference\""
+  ],
+  "absent": [
+    "rows inserted",
+    "rows deleted"
+  ]
+}

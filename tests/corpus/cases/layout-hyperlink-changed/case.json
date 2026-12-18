@@ -1,0 +1,8 @@
+{
+  "description": "A hyperlink retargeted.",
+  "args": [],
+  "expect": [
+    "~ hyperlink A1: https://example.com/a → https://example.com/b"
+  ],
+  "absent": []
+}

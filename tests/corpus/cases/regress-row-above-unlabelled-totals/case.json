@@ -1,0 +1,13 @@
+{
+  "description": "A row added directly above a totals row that has no text label (only formulas). The new row is the insertion; the hand-extended SUMs are real edits.",
+  "args": [],
+  "expect": [
+    "rows inserted: 6",
+    "+ row 6: A6 77 | B6 88",
+    "~ A7 (was A6): =SUM(A1:A5) → =SUM(A1:A6)"
+  ],
+  "absent": [
+    "→ 77",
+    "\n- "
+  ]
+}

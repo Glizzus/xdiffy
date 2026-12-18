@@ -1,0 +1,10 @@
+{
+  "description": "The typo was already there; an unrelated edit must not re-raise it.",
+  "args": [],
+  "expect": [
+    "~ A5:"
+  ],
+  "absent": [
+    "\n! "
+  ]
+}

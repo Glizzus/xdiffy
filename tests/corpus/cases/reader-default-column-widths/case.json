@@ -1,0 +1,10 @@
+{
+  "description": "Auto-computed (non-custom) column widths rewritten by a tool are not a change.",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@"
+  ]
+}

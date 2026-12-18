@@ -1,0 +1,9 @@
+--- old.xlsx
++++ new.xlsx
+sheet: 1 modified · cells: 4 added, 4 removed · rows: +1 -1
+
+@@ sheet: Sheet @@
+  rows deleted: 7 (old numbering)
+  rows inserted: 5
+- row 7: A7 "Gizmo" | B7 5 | C7 3.25 | D7 =B7*C7
++ row 5: A5 "Gizmo" | B5 5 | C5 3.25 | D5 =B5*C5

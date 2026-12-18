@@ -1,0 +1,9 @@
+{
+  "description": "A row was inserted at the top but the named range still points at the old rows.",
+  "args": [],
+  "expect": [
+    "rows inserted: 1",
+    "defined name Items"
+  ],
+  "absent": []
+}

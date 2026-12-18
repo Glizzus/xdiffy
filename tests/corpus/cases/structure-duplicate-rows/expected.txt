@@ -1,0 +1,7 @@
+--- old.xlsx
++++ new.xlsx
+sheet: 1 modified · cells: 4 added · rows: +1
+
+@@ sheet: Sheet @@
+  rows inserted: 13
++ row 13: A13 "same" | B13 1 | C13 1 | D13 =B13*C13

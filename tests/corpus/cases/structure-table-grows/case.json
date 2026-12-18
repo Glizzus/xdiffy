@@ -1,0 +1,11 @@
+{
+  "description": "Forty rows appended to a table.",
+  "args": [],
+  "expect": [
+    "rows: +40",
+    "rows inserted: 9-48"
+  ],
+  "absent": [
+    "- row"
+  ]
+}

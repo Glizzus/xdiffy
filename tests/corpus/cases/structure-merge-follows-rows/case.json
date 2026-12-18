@@ -1,0 +1,11 @@
+{
+  "description": "A merged footer below an inserted row moves with it: not a layout change.",
+  "args": [],
+  "expect": [
+    "rows inserted: 7"
+  ],
+  "absent": [
+    "merge",
+    "\n~ "
+  ]
+}

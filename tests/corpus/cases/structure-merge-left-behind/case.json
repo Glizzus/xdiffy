@@ -1,0 +1,8 @@
+{
+  "description": "The row moved but the merge stayed where it was.",
+  "args": [],
+  "expect": [
+    "~ merge A12:D12  (did not move with the shifted rows/columns; the cells it covered are now at A13:D13)"
+  ],
+  "absent": []
+}

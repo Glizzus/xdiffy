@@ -1,0 +1,10 @@
+{
+  "description": "Entities and CDATA in text and formulas.",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@"
+  ]
+}

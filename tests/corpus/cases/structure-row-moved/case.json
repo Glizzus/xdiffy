@@ -1,0 +1,9 @@
+{
+  "description": "A row cut and pasted elsewhere shows as one deletion plus one insertion.",
+  "args": [],
+  "expect": [
+    "Gizmo",
+    "rows: +1 -1"
+  ],
+  "absent": []
+}

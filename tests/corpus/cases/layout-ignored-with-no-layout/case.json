@@ -1,0 +1,12 @@
+{
+  "description": "--no-layout hides layout changes.",
+  "args": [
+    "--no-layout"
+  ],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@"
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "description": "The rule's threshold and colour changed.",
+  "args": [],
+  "expect": [
+    "~ conditional format D5:D8: cellIs greaterThan 15 → fill #FFC7CE → cellIs greaterThan 20 → fill #C6EFCE"
+  ],
+  "absent": []
+}

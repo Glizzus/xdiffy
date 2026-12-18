@@ -1,0 +1,9 @@
+--- old.xlsx
++++ new.xlsx
+sheet: 1 modified · cells: 1 added · placeholders: +1
+
+@@ placeholders @@
++ {{ customer.email }}  (Sheet!B3)
+
+@@ sheet: Sheet @@
++ B3: "{{ customer.email }}"

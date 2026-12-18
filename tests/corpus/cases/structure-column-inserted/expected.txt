@@ -1,0 +1,7 @@
+--- old.xlsx
++++ new.xlsx
+sheet: 1 modified · cells: 5 added · columns: +1
+
+@@ sheet: Sheet @@
+  columns inserted: B
++ column B: B4 "SKU" | B5 "SKU-WID" | B6 "SKU-GAD" | B7 "SKU-GIZ" | B8 "SKU-DOO"

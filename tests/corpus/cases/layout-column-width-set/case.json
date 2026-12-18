@@ -1,0 +1,8 @@
+{
+  "description": "A width set where there was none.",
+  "args": [],
+  "expect": [
+    "~ column width B: default → 18"
+  ],
+  "absent": []
+}

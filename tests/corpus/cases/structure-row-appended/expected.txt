@@ -1,0 +1,7 @@
+--- old.xlsx
++++ new.xlsx
+sheet: 1 modified · cells: 3 added · rows: +2
+
+@@ sheet: Sheet @@
+  rows inserted: 11-12
++ row 12: A12 "Thanks" | B12 "for" | C12 "ordering"

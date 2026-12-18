@@ -1,0 +1,8 @@
+{
+  "description": "Sheet protected.",
+  "args": [],
+  "expect": [
+    "+ sheet protection: protected"
+  ],
+  "absent": []
+}

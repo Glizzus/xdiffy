@@ -1,0 +1,8 @@
+{
+  "description": "{{ }} with nothing inside.",
+  "args": [],
+  "expect": [
+    "! Sheet!F1: empty placeholder"
+  ],
+  "absent": []
+}

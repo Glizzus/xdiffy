@@ -1,0 +1,6 @@
+--- old.xlsx
++++ new.xlsx
+sheet: 1 modified · cells: 1 changed
+
+@@ sheet: Sheet @@
+~ B1: =A1*2 (=4) → =A1*2 (=6)

@@ -1,0 +1,9 @@
+{
+  "description": "A column widened.",
+  "args": [],
+  "expect": [
+    "~ column width A: 20 → 32.5",
+    "layout: 1 change"
+  ],
+  "absent": []
+}

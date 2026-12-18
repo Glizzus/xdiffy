@@ -1,0 +1,10 @@
+{
+  "description": "Every item row removed.",
+  "args": [],
+  "expect": [
+    "rows: -4"
+  ],
+  "absent": [
+    "+ row"
+  ]
+}

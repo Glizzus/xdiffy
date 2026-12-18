@@ -1,0 +1,10 @@
+{
+  "description": "The same image stored under a different part name (tools renumber freely): no difference.",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@"
+  ]
+}

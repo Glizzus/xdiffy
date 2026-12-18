@@ -1,0 +1,8 @@
+{
+  "description": "Case-only change.",
+  "args": [],
+  "expect": [
+    "~ A5: \"Widget\" → \"WIDGET\""
+  ],
+  "absent": []
+}

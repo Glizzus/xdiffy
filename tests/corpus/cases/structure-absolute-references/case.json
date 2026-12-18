@@ -1,0 +1,10 @@
+{
+  "description": "Absolute references shift with inserted rows too ($B$6 → $B$7 is not a change).",
+  "args": [],
+  "expect": [
+    "rows inserted: 7"
+  ],
+  "absent": [
+    "\n~ "
+  ]
+}

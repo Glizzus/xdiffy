@@ -1,0 +1,10 @@
+--- old.xlsx
++++ new.xlsx
+sheet: 1 modified · cells: 1 changed · placeholders: +1 -1
+
+@@ placeholders @@
+- {{ total }}  (Sheet!F1)
++ {{ total | currency }}  (Sheet!F1)
+
+@@ sheet: Sheet @@
+~ F1: "{{ total }}" → "{{ total | currency }}"

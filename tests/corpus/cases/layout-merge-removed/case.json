@@ -1,0 +1,8 @@
+{
+  "description": "A merge undone.",
+  "args": [],
+  "expect": [
+    "- merge A1:D1"
+  ],
+  "absent": []
+}

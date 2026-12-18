@@ -1,0 +1,9 @@
+{
+  "description": "A custom width applied to all 16384 columns collapses to one line.",
+  "args": [],
+  "expect": [
+    "~ column width A:XFD: default → 20",
+    "layout: 1 change"
+  ],
+  "absent": []
+}

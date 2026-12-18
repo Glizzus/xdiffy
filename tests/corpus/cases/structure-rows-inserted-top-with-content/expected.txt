@@ -1,0 +1,8 @@
+--- old.xlsx
++++ new.xlsx
+sheet: 1 modified · cells: 4 added · rows: +2
+
+@@ sheet: Sheet @@
+  rows inserted: 1-2
++ row 1: A1 "CONFIDENTIAL" | B1 "draft"
++ row 2: A2 "v2" | B2 "internal"

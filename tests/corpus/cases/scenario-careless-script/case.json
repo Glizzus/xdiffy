@@ -1,0 +1,10 @@
+{
+  "description": "A script inserts a row with openpyxl: a brace typo, stale formulas, and a merge/freeze that stayed put are all surfaced.",
+  "args": [],
+  "expect": [
+    "! Sheet!B3: opening {{ without closing }}",
+    "rows inserted: 3",
+    "references were not adjusted"
+  ],
+  "absent": []
+}

@@ -1,0 +1,10 @@
+{
+  "description": "Shared formulas with whole-column (A:A) references, as Excel writes after a fill-right.",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@"
+  ]
+}

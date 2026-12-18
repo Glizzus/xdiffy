@@ -1,0 +1,9 @@
+{
+  "description": "An image embedded.",
+  "args": [],
+  "expect": [
+    "@@ workbook @@",
+    "+ image 1 image"
+  ],
+  "absent": []
+}

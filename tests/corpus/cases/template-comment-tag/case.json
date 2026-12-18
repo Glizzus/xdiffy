@@ -1,0 +1,11 @@
+{
+  "description": "{# comments #} are not placeholders.",
+  "args": [],
+  "expect": [
+    "+ F1:"
+  ],
+  "absent": [
+    "@@ placeholders @@",
+    "\n! "
+  ]
+}

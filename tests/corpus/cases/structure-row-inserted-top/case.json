@@ -1,0 +1,11 @@
+{
+  "description": "A blank row inserted above everything.",
+  "args": [],
+  "expect": [
+    "rows inserted: 1"
+  ],
+  "absent": [
+    "\n~ ",
+    "\n- "
+  ]
+}

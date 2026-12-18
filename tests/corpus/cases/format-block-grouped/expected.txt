@@ -1,0 +1,6 @@
+--- old.xlsx
++++ new.xlsx
+sheet: 1 modified · formatting: 16 cells
+
+@@ sheet: Sheet @@
+~ format A5:D8: fill none → #E2EFDA

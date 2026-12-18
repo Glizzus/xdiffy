@@ -1,0 +1,12 @@
+{
+  "description": "600 rows, every one edited in column C, and a new row at the very top: still one insertion, not a cascade.",
+  "args": [],
+  "expect": [
+    "rows inserted: 1\n",
+    "cells: 600 changed, 4 added",
+    "~ C2 (was C1): 0 → 1"
+  ],
+  "absent": [
+    "item0\" →"
+  ]
+}

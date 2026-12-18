@@ -1,0 +1,6 @@
+--- old.xlsx
++++ new.xlsx
+sheet: 1 modified · formatting: 4 cells
+
+@@ sheet: Sheet @@
+~ format A4:D4: fill #DDEBF7 → #FFF2CC

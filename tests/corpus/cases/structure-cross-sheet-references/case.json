@@ -1,0 +1,11 @@
+{
+  "description": "Another sheet refers to a cell that moved down a row; Excel rewrites that reference, so it is not a change.",
+  "args": [],
+  "expect": [
+    "rows inserted: 7"
+  ],
+  "absent": [
+    "Summary",
+    "\n~ "
+  ]
+}

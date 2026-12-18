@@ -1,0 +1,10 @@
+{
+  "description": "Centred, top-aligned, wrapped, indented and rotated.",
+  "args": [],
+  "expect": [
+    "align general → center",
+    "valign bottom → top",
+    "wrap off → on"
+  ],
+  "absent": []
+}

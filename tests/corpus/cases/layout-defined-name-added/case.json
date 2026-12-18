@@ -1,0 +1,9 @@
+{
+  "description": "A named range added.",
+  "args": [],
+  "expect": [
+    "@@ workbook @@",
+    "+ defined name TaxRate: Sheet!$F$1"
+  ],
+  "absent": []
+}

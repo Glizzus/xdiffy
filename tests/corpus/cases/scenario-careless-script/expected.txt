@@ -1,0 +1,14 @@
+--- old.xlsx
++++ new.xlsx
+sheet: 1 modified · cells: 5 changed, 2 added · rows: +1 · layout: 1 change
+! Sheet!B3: opening {{ without closing }}: "{{ invoice.po_number }"
+
+@@ sheet: Sheet @@
+  rows inserted: 3
++ row 3: A3 "PO number" | B3 "{{ invoice.po_number }"
+~ D6 (was D5): =B5*C5  (text unchanged, but its references were not adjusted for the shifted rows/columns)
+~ D7 (was D6): =B6*C6  (text unchanged, but its references were not adjusted for the shifted rows/columns)
+~ D8 (was D7): =B7*C7  (text unchanged, but its references were not adjusted for the shifted rows/columns)
+~ D9 (was D8): =B8*C8  (text unchanged, but its references were not adjusted for the shifted rows/columns)
+~ D11 (was D10): =SUM(D5:D8)  (text unchanged, but its references were not adjusted for the shifted rows/columns)
+~ freeze panes: A6 → A5

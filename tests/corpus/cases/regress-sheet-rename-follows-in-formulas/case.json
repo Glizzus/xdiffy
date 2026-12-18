@@ -1,0 +1,11 @@
+{
+  "description": "A sheet was renamed and formulas pointing at it were updated to the new name.",
+  "args": [],
+  "expect": [
+    "(renamed from Lookup)"
+  ],
+  "absent": [
+    "\n~ F1"
+  ],
+  "known_bug": "formulas that follow a sheet rename are reported as changed"
+}

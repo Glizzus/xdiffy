@@ -1,0 +1,22 @@
+--- old.xlsx
++++ new.xlsx
+sheets: 2 modified, 1 added · cells: 2 changed, 6 added · rows: +1 · formatting: 5 cells · layout: 1 change · placeholders: +1 -1
+
+@@ placeholders @@
+- {{ customer.name }}  (Sheet!B2)
++ {{ customer.display_name }}  (Sheet!B2, Sheet!A13)
+
+@@ sheet: Sheet @@
+  rows inserted: 7
++ row 7: A7 "Sprocket" | B7 4 | C7 1.5 | D7 =B7*C7
+~ B2: "{{ customer.name }}" → "{{ customer.display_name }}"
++ A13: "Thank you, {{ customer.display_name }}!"
+~ format A1: size 16 → 18
+~ format A4:D4: fill #DDEBF7 → #FFF2CC
+~ column width A: 32 → 40
+
+@@ sheet: Lookup @@
+~ B3: 30 → 35
+
+@@ sheet: Changelog (sheet added) @@
++ row 1: A1 "v2: sprocket line, new header colour"

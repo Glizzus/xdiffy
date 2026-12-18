@@ -1,0 +1,8 @@
+{
+  "description": "A formula replaced by a hard-coded number.",
+  "args": [],
+  "expect": [
+    "~ D5: =B5*C5 → 19"
+  ],
+  "absent": []
+}

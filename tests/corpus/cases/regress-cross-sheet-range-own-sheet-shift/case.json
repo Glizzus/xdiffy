@@ -1,0 +1,11 @@
+{
+  "description": "The formula's own sheet shifts but the other sheet does not: the range on the other sheet must stay as written.",
+  "args": [],
+  "expect": [
+    "rows inserted: 7"
+  ],
+  "absent": [
+    "\n~ ",
+    "not adjusted"
+  ]
+}

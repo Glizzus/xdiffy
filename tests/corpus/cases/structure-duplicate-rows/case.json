@@ -1,0 +1,11 @@
+{
+  "description": "Eight identical rows become nine: one insertion, not eight edits.",
+  "args": [],
+  "expect": [
+    "rows: +1"
+  ],
+  "absent": [
+    "\n~ ",
+    "\n- "
+  ]
+}

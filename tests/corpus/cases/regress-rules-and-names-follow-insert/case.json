@@ -1,0 +1,13 @@
+{
+  "description": "Validation lists, conditional-format formulas, named ranges and the print area that grew with an inserted row are not changes.",
+  "args": [],
+  "expect": [
+    "rows inserted: 7"
+  ],
+  "absent": [
+    "validation",
+    "conditional format",
+    "defined name",
+    "\n~ "
+  ]
+}

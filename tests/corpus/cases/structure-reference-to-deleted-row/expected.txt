@@ -1,0 +1,8 @@
+--- old.xlsx
++++ new.xlsx
+sheet: 1 modified · cells: 1 changed, 4 removed · rows: -1
+
+@@ sheet: Sheet @@
+  rows deleted: 7 (old numbering)
+- row 7: A7 "Sprocket" | B7 4 | C7 1.5 | D7 =B7*C7
+~ D10 (was D11): =D7*2 → =#REF!*2

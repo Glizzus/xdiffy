@@ -1,0 +1,12 @@
+{
+  "description": "One text cell edited.",
+  "args": [],
+  "expect": [
+    "~ A5: \"Widget\" → \"Widget Pro\"",
+    "cells: 1 changed"
+  ],
+  "absent": [
+    "format",
+    "placeholders"
+  ]
+}

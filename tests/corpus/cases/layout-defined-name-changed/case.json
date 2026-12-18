@@ -1,0 +1,8 @@
+{
+  "description": "A named range repointed.",
+  "args": [],
+  "expect": [
+    "~ defined name TaxRate: Sheet!$F$1 → Sheet!$G$1"
+  ],
+  "absent": []
+}

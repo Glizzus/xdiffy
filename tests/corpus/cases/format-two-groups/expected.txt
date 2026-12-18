@@ -1,0 +1,7 @@
+--- old.xlsx
++++ new.xlsx
+sheet: 1 modified · formatting: 8 cells
+
+@@ sheet: Sheet @@
+~ format A4:D4: bold off → on
+~ format D5:D8: italic off → on

@@ -1,0 +1,9 @@
+{
+  "description": "A thin bottom border added and a coloured top border.",
+  "args": [],
+  "expect": [
+    "border-top none → medium #FF0000",
+    "border-bottom none → thin"
+  ],
+  "absent": []
+}

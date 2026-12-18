@@ -1,0 +1,6 @@
+--- old.xlsx
++++ new.xlsx
+sheet: 1 modified · formatting: 4 cells
+
+@@ sheet: Sheet @@
+~ format C5:C8: format General → #,##0.00

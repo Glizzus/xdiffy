@@ -1,0 +1,10 @@
+{
+  "description": "A plain serial number is given a date format: the value is unchanged, its appearance is not.",
+  "args": [],
+  "expect": [
+    "~ format F1: format General → yyyy-mm-dd"
+  ],
+  "absent": [
+    "cells:"
+  ]
+}

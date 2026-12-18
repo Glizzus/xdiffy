@@ -1,0 +1,9 @@
+{
+  "description": "Page orientation switched to landscape.",
+  "args": [],
+  "expect": [
+    "page setup",
+    "orientation=landscape"
+  ],
+  "absent": []
+}

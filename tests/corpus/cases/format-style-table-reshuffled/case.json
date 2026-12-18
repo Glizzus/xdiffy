@@ -1,0 +1,10 @@
+{
+  "description": "Same visible formatting, but styles were created in a different order (different internal ids): no difference.",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@"
+  ]
+}

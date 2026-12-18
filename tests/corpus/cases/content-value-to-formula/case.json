@@ -1,0 +1,8 @@
+{
+  "description": "A hard-coded number replaced by a formula.",
+  "args": [],
+  "expect": [
+    "~ B5: 2 → =1+1"
+  ],
+  "absent": []
+}

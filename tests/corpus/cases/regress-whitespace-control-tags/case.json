@@ -1,0 +1,12 @@
+{
+  "description": "Jinja whitespace control ({%- -%}, {{- -}}) does not change which tag it is.",
+  "args": [],
+  "expect": [
+    "~ F1:",
+    "~ F2:"
+  ],
+  "absent": [
+    "@@ placeholders @@",
+    "\n! "
+  ]
+}

@@ -1,0 +1,6 @@
+--- old.xlsx
++++ new.xlsx
+sheet: 1 modified · cells: 1 removed
+
+@@ sheet: Sheet @@
+- F3: "note"

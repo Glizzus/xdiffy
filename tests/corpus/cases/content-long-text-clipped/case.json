@@ -1,0 +1,10 @@
+{
+  "description": "A 700-character cell with one word changed near the end is clipped around the difference.",
+  "args": [],
+  "expect": [
+    "…",
+    "END",
+    "FINISH"
+  ],
+  "absent": []
+}

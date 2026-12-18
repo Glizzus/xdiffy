@@ -1,0 +1,8 @@
+{
+  "description": "A tag used twice in one cell is listed once.",
+  "args": [],
+  "expect": [
+    "+ {{ a }}  (Sheet!F1)\n"
+  ],
+  "absent": []
+}

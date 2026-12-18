@@ -1,0 +1,13 @@
+{
+  "description": "--sheet with the new name of a renamed sheet compares it with its old self.",
+  "args": [
+    "--sheet=Reference"
+  ],
+  "expect": [
+    "(renamed from Lookup)",
+    "~ B3: 30 → 35"
+  ],
+  "absent": [
+    "sheet added"
+  ]
+}

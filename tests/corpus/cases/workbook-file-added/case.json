@@ -1,0 +1,9 @@
+{
+  "description": "The old side is empty (a newly added file, as git passes /dev/null).",
+  "args": [],
+  "expect": [
+    "@@ sheet: Sheet (sheet added) @@",
+    "+ {{ customer.name }}"
+  ],
+  "absent": []
+}

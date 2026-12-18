@@ -1,0 +1,9 @@
+--- old.xlsx
++++ new.xlsx
+sheet: 1 modified · cells: 10 added · rows: +1 · columns: +1
+
+@@ sheet: Sheet @@
+  rows inserted: 7
+  columns inserted: B
++ row 7: A7 "Sprocket" | B7 "SKU-SPR" | C7 4 | D7 1.5 | E7 =C7*D7
++ column B: B4 "SKU" | B5 "SKU-WID" | B6 "SKU-GAD" | B8 "SKU-GIZ" | B9 "SKU-DOO"

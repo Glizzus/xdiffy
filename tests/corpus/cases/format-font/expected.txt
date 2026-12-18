@@ -1,0 +1,6 @@
+--- old.xlsx
++++ new.xlsx
+sheet: 1 modified · formatting: 1 cell
+
+@@ sheet: Sheet @@
+~ format A1: font Calibri → Arial; size 11 → 16; color auto → #C00000

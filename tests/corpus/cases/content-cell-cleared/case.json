@@ -1,0 +1,9 @@
+{
+  "description": "A value deleted.",
+  "args": [],
+  "expect": [
+    "- F3: \"note\"",
+    "cells: 1 removed"
+  ],
+  "absent": []
+}

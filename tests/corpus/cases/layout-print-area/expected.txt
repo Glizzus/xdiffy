@@ -1,0 +1,6 @@
+--- old.xlsx
++++ new.xlsx
+workbook: 1 change
+
+@@ workbook @@
++ defined name Print Area (Sheet): 'Sheet'!$A$1:$D$10

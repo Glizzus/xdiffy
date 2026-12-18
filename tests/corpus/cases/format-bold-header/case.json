@@ -1,0 +1,11 @@
+{
+  "description": "Header row made bold: one grouped range.",
+  "args": [],
+  "expect": [
+    "~ format A4:D4: bold off → on",
+    "formatting: 4 cells"
+  ],
+  "absent": [
+    "cells:"
+  ]
+}

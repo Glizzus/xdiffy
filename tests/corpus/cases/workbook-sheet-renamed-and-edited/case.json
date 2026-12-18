@@ -1,0 +1,9 @@
+{
+  "description": "Renamed and one value changed.",
+  "args": [],
+  "expect": [
+    "(renamed from Lookup)",
+    "~ B3: 30 → 35"
+  ],
+  "absent": []
+}

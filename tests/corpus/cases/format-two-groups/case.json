@@ -1,0 +1,9 @@
+{
+  "description": "Two different formatting changes stay separate.",
+  "args": [],
+  "expect": [
+    "~ format A4:D4: bold off → on",
+    "~ format D5:D8: italic off → on"
+  ],
+  "absent": []
+}

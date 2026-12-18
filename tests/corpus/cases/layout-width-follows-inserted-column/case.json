@@ -1,0 +1,10 @@
+{
+  "description": "A custom width on a column that moved right with an inserted column: not a change.",
+  "args": [],
+  "expect": [
+    "columns inserted: B"
+  ],
+  "absent": [
+    "column width"
+  ]
+}

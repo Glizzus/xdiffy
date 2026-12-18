@@ -1,0 +1,9 @@
+{
+  "description": "A merge widened.",
+  "args": [],
+  "expect": [
+    "- merge A1:C1",
+    "+ merge A1:D1"
+  ],
+  "absent": []
+}

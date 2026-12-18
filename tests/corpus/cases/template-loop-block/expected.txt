@@ -1,0 +1,20 @@
+--- old.xlsx
++++ new.xlsx
+sheet: 1 modified · cells: 4 changed, 2 added · rows: +1 -1 · placeholders: +5
+
+@@ placeholders @@
++ {% endfor %}  (Sheet!A7)
++ {% for item in items %}  (Sheet!A5)
++ {{ item.name }}  (Sheet!A6)
++ {{ item.price }}  (Sheet!C6)
++ {{ item.qty }}  (Sheet!B6)
+
+@@ sheet: Sheet @@
+  rows deleted: 6 (old numbering)
+  rows inserted: 5
++ row 5: A5 "{% for item in items %}"
+~ A6 (was A5): "Widget" → "{{ item.name }}"
+~ B6 (was B5): 2 → "{{ item.qty }}"
+~ C6 (was C5): 9.5 → "{{ item.price }}"
++ A7: "{% endfor %}"
+~ D7: =SUM(D5:D5)  (text unchanged, but its references were not adjusted for the shifted rows/columns)

@@ -1,0 +1,10 @@
+{
+  "description": "Twelve sheets, one cell changed on the ninth.",
+  "args": [],
+  "expect": [
+    "@@ sheet: S8 @@",
+    "~ B2: 20 → 0",
+    "sheet: 1 modified"
+  ],
+  "absent": []
+}

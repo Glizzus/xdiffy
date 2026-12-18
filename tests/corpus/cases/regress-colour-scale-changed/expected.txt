@@ -1,0 +1,6 @@
+--- old.xlsx
++++ new.xlsx
+sheet: 1 modified · layout: 1 change
+
+@@ sheet: Sheet @@
+~ conditional format D5:D8: colorScale min max #FF0000 #00FF00 → colorScale min max #0000FF #00FF00

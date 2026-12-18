@@ -1,0 +1,10 @@
+{
+  "description": "A colour scale's start colour changed.",
+  "args": [],
+  "expect": [
+    "~ conditional format D5:D8: colorScale",
+    "#FF0000",
+    "#0000FF"
+  ],
+  "absent": []
+}

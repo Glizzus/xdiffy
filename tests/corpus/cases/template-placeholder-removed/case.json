@@ -1,0 +1,11 @@
+{
+  "description": "A placeholder replaced by literal text.",
+  "args": [],
+  "expect": [
+    "- {{ customer.name }}  (Sheet!B2)",
+    "\"ACME Ltd\""
+  ],
+  "absent": [
+    "+ {{"
+  ]
+}

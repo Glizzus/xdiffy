@@ -1,0 +1,10 @@
+{
+  "description": "Static rows replaced by a {% for %} block.",
+  "args": [],
+  "expect": [
+    "+ {% for item in items %}",
+    "+ {% endfor %}",
+    "+ {{ item.name }}"
+  ],
+  "absent": []
+}

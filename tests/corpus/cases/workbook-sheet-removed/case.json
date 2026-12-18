@@ -1,0 +1,10 @@
+{
+  "description": "A sheet deleted.",
+  "args": [],
+  "expect": [
+    "@@ sheet: Notes (sheet removed) @@",
+    "- row 1:",
+    "sheet: 1 removed"
+  ],
+  "absent": []
+}

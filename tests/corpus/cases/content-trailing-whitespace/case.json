@@ -1,0 +1,8 @@
+{
+  "description": "A trailing space is a real (and easy to miss) change.",
+  "args": [],
+  "expect": [
+    "~ A5: \"Widget\" → \"Widget \""
+  ],
+  "absent": []
+}

@@ -1,0 +1,10 @@
+{
+  "description": "Formatting applied to cells that hold no value.",
+  "args": [],
+  "expect": [
+    "~ format F1:G3: fill none → #FFFF00"
+  ],
+  "absent": [
+    "cells:"
+  ]
+}

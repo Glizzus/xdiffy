@@ -1,0 +1,6 @@
+--- old.xlsx
++++ new.xlsx
+workbook: 1 change
+
+@@ workbook @@
+~ date system: 1900 → 1904  (every date in the workbook shifts by four years)

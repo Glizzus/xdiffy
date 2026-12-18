@@ -1,0 +1,8 @@
+{
+  "description": "Font family, size and colour.",
+  "args": [],
+  "expect": [
+    "~ format A1: font Calibri → Arial; size 11 → 16; color auto → #C00000"
+  ],
+  "absent": []
+}

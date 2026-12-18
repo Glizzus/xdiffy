@@ -1,0 +1,7 @@
+--- old.xlsx
++++ new.xlsx
+sheets: 1 added, 1 removed
+
+@@ sheet: Todo (sheet added) @@
+
+@@ sheet: Scratch (sheet removed) @@

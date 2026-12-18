@@ -1,0 +1,9 @@
+{
+  "description": "A formula pointed at a row that was deleted and is now #REF!.",
+  "args": [],
+  "expect": [
+    "rows deleted: 7",
+    "=D7*2 → =#REF!*2"
+  ],
+  "absent": []
+}

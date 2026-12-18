@@ -1,0 +1,6 @@
+--- old.xlsx
++++ new.xlsx
+sheet: 1 modified · cells: 1 changed
+
+@@ sheet: Sheet @@
+~ F1: =1 → =IF(B5>1,\n"many",\n"one")

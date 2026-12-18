@@ -1,0 +1,7 @@
+--- old.xlsx
++++ new.xlsx
+sheet: 1 modified · cells: 6 added · columns: +1
+
+@@ sheet: Sheet @@
+  columns inserted: C
++ column C: C1 "n1" | C2 "n2" | C3 "n3" | C4 "n4" | C5 "n5" | C6 "n6"

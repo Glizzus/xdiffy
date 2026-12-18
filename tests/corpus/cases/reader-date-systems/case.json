@@ -1,0 +1,9 @@
+{
+  "description": "The same serial number under the 1900 and 1904 date systems is a different date.",
+  "args": [],
+  "expect": [
+    "~ date system: 1900 → 1904",
+    "every date in the workbook shifts"
+  ],
+  "absent": []
+}

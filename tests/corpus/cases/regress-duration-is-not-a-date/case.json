@@ -1,0 +1,10 @@
+{
+  "description": "A 30-hour duration ([h]:mm:ss) is not rendered as a calendar date.",
+  "args": [],
+  "expect": [
+    "~ A1: 1.25 → 1.5"
+  ],
+  "absent": [
+    "1900"
+  ]
+}

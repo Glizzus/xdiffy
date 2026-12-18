@@ -1,0 +1,8 @@
+{
+  "description": "A highlight rule added.",
+  "args": [],
+  "expect": [
+    "+ conditional format D5:D8: cellIs greaterThan 15 → fill #FFC7CE"
+  ],
+  "absent": []
+}

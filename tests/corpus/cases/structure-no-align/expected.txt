@@ -1,0 +1,19 @@
+--- old.xlsx
++++ new.xlsx
+sheet: 1 modified · cells: 6 changed, 6 added, 2 removed
+
+@@ sheet: Sheet @@
+~ A7: "Gizmo" → "Sprocket"
+~ B7: 5 → 4
+~ C7: 3.25 → 1.5
+~ A8: "Doohickey" → "Gizmo"
+~ B8: 3 → 5
+~ C8: 7 → 3.25
++ A9: "Doohickey"
++ B9: 3
++ C9: 7
++ D9: =B9*C9
+- C10: "Total"
+- D10: =SUM(D5:D8)
++ C11: "Total"
++ D11: =SUM(D5:D9)

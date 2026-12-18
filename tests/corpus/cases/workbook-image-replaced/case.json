@@ -1,0 +1,9 @@
+{
+  "description": "An image swapped for another.",
+  "args": [],
+  "expect": [
+    "~ image",
+    "content changed"
+  ],
+  "absent": []
+}

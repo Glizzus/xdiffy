@@ -1,0 +1,8 @@
+{
+  "description": "The dropdown's choices changed.",
+  "args": [],
+  "expect": [
+    "~ validation B5:B8: list \"1,2,3\" → list \"1,2,3,4\""
+  ],
+  "absent": []
+}

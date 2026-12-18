@@ -1,0 +1,6 @@
+--- old.xlsx
++++ new.xlsx
+sheet: 1 renamed · cells: 1 changed
+
+@@ sheet: Reference (renamed from Lookup) @@
+~ B3: 30 → 35

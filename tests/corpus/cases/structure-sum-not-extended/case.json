@@ -1,0 +1,8 @@
+{
+  "description": "Row inserted correctly, except the total still sums the old range.",
+  "args": [],
+  "expect": [
+    "~ D11 (was D10): =SUM(D5:D8)  (text unchanged"
+  ],
+  "absent": []
+}

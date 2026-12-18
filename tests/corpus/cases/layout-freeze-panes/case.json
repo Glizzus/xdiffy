@@ -1,0 +1,8 @@
+{
+  "description": "Header frozen.",
+  "args": [],
+  "expect": [
+    "+ freeze panes: A5"
+  ],
+  "absent": []
+}

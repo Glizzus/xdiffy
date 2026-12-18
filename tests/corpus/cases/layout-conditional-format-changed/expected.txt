@@ -1,0 +1,6 @@
+--- old.xlsx
++++ new.xlsx
+sheet: 1 modified · layout: 1 change
+
+@@ sheet: Sheet @@
+~ conditional format D5:D8: cellIs greaterThan 15 → fill #FFC7CE → cellIs greaterThan 20 → fill #C6EFCE

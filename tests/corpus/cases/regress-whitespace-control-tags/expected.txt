@@ -1,0 +1,7 @@
+--- old.xlsx
++++ new.xlsx
+sheet: 1 modified · cells: 2 changed
+
+@@ sheet: Sheet @@
+~ F1: "{% endfor %}" → "{%- endfor -%}"
+~ F2: "{{ total }}" → "{{- total -}}"

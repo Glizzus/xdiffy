@@ -1,0 +1,10 @@
+{
+  "description": "{{customer.name}} vs {{ customer.name }}: the cell text changed, the placeholder inventory did not.",
+  "args": [],
+  "expect": [
+    "~ B2: \"{{customer.name}}\" → \"{{ customer.name }}\""
+  ],
+  "absent": [
+    "@@ placeholders @@"
+  ]
+}

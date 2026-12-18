@@ -1,0 +1,8 @@
+{
+  "description": "Sheet tab coloured.",
+  "args": [],
+  "expect": [
+    "+ tab color: #00B050"
+  ],
+  "absent": []
+}

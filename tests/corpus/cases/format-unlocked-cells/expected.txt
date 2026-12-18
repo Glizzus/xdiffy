@@ -1,0 +1,6 @@
+--- old.xlsx
++++ new.xlsx
+sheet: 1 modified · formatting: 4 cells
+
+@@ sheet: Sheet @@
+~ format B5:B8: locked on → off

@@ -1,0 +1,11 @@
+{
+  "description": "Single braces are ordinary text: no warning, no placeholder.",
+  "args": [],
+  "expect": [
+    "~ F1: \"{name}\" → \"{full_name}\""
+  ],
+  "absent": [
+    "\n! ",
+    "@@ placeholders @@"
+  ]
+}

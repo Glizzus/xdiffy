@@ -1,0 +1,6 @@
+--- old.xlsx
++++ new.xlsx
+workbook: 1 change
+
+@@ workbook @@
+~ sheet order: Sheet, Notes → Notes, Sheet

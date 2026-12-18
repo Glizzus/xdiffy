@@ -1,0 +1,9 @@
+{
+  "description": "A sheet hidden.",
+  "args": [],
+  "expect": [
+    "@@ sheet: Notes @@",
+    "visibility: visible → hidden"
+  ],
+  "absent": []
+}

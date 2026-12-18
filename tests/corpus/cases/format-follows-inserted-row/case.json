@@ -1,0 +1,10 @@
+{
+  "description": "Formatting on rows below an insertion moves with them: not a change.",
+  "args": [],
+  "expect": [
+    "rows inserted: 7"
+  ],
+  "absent": [
+    "format"
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "description": "A closing brace dropped: flagged as a warning.",
+  "args": [],
+  "expect": [
+    "! Sheet!B2: opening {{ without closing }}",
+    "- {{ customer.name }}"
+  ],
+  "absent": []
+}

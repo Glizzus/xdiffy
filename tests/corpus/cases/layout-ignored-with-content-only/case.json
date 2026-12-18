@@ -1,0 +1,13 @@
+{
+  "description": "--content-only hides formatting and layout but keeps content.",
+  "args": [
+    "--content-only"
+  ],
+  "expect": [
+    "~ A5:"
+  ],
+  "absent": [
+    "format",
+    "column width"
+  ]
+}

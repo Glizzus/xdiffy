@@ -1,0 +1,9 @@
+--- old.xlsx
++++ new.xlsx
+sheet: 1 modified · rows: +1 · workbook: 1 change
+
+@@ workbook @@
+~ defined name Items: Sheet!$A$6:$A$9 → Sheet!$A$5:$A$8
+
+@@ sheet: Sheet @@
+  rows inserted: 1

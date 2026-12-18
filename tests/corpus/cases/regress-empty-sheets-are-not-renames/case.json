@@ -1,0 +1,11 @@
+{
+  "description": "An empty sheet removed and a different empty sheet added: not a rename.",
+  "args": [],
+  "expect": [
+    "Todo (sheet added)",
+    "Scratch (sheet removed)"
+  ],
+  "absent": [
+    "renamed"
+  ]
+}

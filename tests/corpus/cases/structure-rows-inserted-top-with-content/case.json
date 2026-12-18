@@ -1,0 +1,11 @@
+{
+  "description": "Two rows with content inserted at the very top.",
+  "args": [],
+  "expect": [
+    "rows inserted: 1-2",
+    "+ row 1: A1 \"CONFIDENTIAL\""
+  ],
+  "absent": [
+    "\n~ "
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "description": "A row made taller.",
+  "args": [],
+  "expect": [
+    "~ row height 1: default → 30"
+  ],
+  "absent": []
+}

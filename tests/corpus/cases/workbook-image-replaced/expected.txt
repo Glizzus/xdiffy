@@ -1,0 +1,6 @@
+--- old.xlsx
++++ new.xlsx
+workbook: 1 change
+
+@@ workbook @@
+~ image: 1 image → 1 image (content changed)

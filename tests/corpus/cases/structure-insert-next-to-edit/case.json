@@ -1,0 +1,11 @@
+{
+  "description": "A row inserted directly above a row whose quantity was edited.",
+  "args": [],
+  "expect": [
+    "rows inserted: 7",
+    "~ B8 (was B7): 5 → 6"
+  ],
+  "absent": [
+    "\n- "
+  ]
+}

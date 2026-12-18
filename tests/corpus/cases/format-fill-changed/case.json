@@ -1,0 +1,8 @@
+{
+  "description": "A background fill recoloured.",
+  "args": [],
+  "expect": [
+    "~ format A4:D4: fill #DDEBF7 → #FFF2CC"
+  ],
+  "absent": []
+}

@@ -1,0 +1,8 @@
+{
+  "description": "Input cells unlocked for a protected template.",
+  "args": [],
+  "expect": [
+    "~ format B5:B8: locked on → off"
+  ],
+  "absent": []
+}

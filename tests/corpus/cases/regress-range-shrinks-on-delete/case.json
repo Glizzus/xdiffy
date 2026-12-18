@@ -1,0 +1,11 @@
+{
+  "description": "Deleting a row at the edge of a summed range shrinks the range (as Excel does): not a formula change.",
+  "args": [],
+  "expect": [
+    "rows deleted: 4"
+  ],
+  "absent": [
+    "@@ sheet: Main @@",
+    "\n~ "
+  ]
+}

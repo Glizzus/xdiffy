@@ -1,0 +1,10 @@
+{
+  "description": "Strings and names that merely look like cell references are left alone when rows shift.",
+  "args": [],
+  "expect": [
+    "rows inserted: 7"
+  ],
+  "absent": [
+    "\n~ "
+  ]
+}

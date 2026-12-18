@@ -1,0 +1,10 @@
+{
+  "description": "Rows written out of order are still compared by address.",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@"
+  ]
+}

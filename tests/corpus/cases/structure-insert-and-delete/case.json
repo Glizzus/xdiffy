@@ -1,0 +1,13 @@
+{
+  "description": "One row deleted and two inserted elsewhere.",
+  "args": [],
+  "expect": [
+    "Alpha",
+    "Beta",
+    "Gadget"
+  ],
+  "absent": [
+    "Widget",
+    "Doohickey"
+  ]
+}

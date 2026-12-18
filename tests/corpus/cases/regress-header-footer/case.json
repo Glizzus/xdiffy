@@ -1,0 +1,9 @@
+{
+  "description": "Print header text changed.",
+  "args": [],
+  "expect": [
+    "Final"
+  ],
+  "absent": [],
+  "known_bug": "print headers/footers and margins are not read"
+}

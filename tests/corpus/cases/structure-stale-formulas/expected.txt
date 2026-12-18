@@ -1,0 +1,10 @@
+--- old.xlsx
++++ new.xlsx
+sheet: 1 modified · cells: 3 changed, 4 added · rows: +1
+
+@@ sheet: Sheet @@
+  rows inserted: 7
++ row 7: A7 "Sprocket" | B7 4 | C7 1.5 | D7 =B7*C7
+~ D8 (was D7): =B7*C7  (text unchanged, but its references were not adjusted for the shifted rows/columns)
+~ D9 (was D8): =B8*C8  (text unchanged, but its references were not adjusted for the shifted rows/columns)
+~ D11 (was D10): =SUM(D5:D8)  (text unchanged, but its references were not adjusted for the shifted rows/columns)

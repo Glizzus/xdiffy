@@ -1,0 +1,8 @@
+{
+  "description": "An autofilter turned on.",
+  "args": [],
+  "expect": [
+    "+ autofilter: A4:D8"
+  ],
+  "absent": []
+}

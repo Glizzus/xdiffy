@@ -1,0 +1,12 @@
+{
+  "description": "--sheet on the sheet that did change.",
+  "args": [
+    "--sheet=Notes"
+  ],
+  "expect": [
+    "~ B3: 30 → 99"
+  ],
+  "absent": [
+    "@@ sheet: Sheet @@"
+  ]
+}

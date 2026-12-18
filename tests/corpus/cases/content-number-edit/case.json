@@ -1,0 +1,8 @@
+{
+  "description": "One number edited.",
+  "args": [],
+  "expect": [
+    "~ B5: 2 → 3"
+  ],
+  "absent": []
+}

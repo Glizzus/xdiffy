@@ -1,0 +1,10 @@
+{
+  "description": "Same pair with --cached-values: the cached result is compared and shown.",
+  "args": [
+    "--cached-values"
+  ],
+  "expect": [
+    "~ B1: =A1*2 (=4) → =A1*2 (=6)"
+  ],
+  "absent": []
+}

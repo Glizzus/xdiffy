@@ -1,0 +1,10 @@
+{
+  "description": "Italic, underline and strikethrough.",
+  "args": [],
+  "expect": [
+    "italic off → on",
+    "underline off → on",
+    "strike off → on"
+  ],
+  "absent": []
+}

@@ -1,0 +1,8 @@
+{
+  "description": "Theme colours with tints (as Excel writes them) are resolved to RGB: a lighter tint and a different theme font colour.",
+  "args": [],
+  "expect": [
+    "~ format A1: color auto → #70AD47; fill #B4C7E7 → #8FAADC"
+  ],
+  "absent": []
+}

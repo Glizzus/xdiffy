@@ -1,0 +1,10 @@
+{
+  "description": "The same workbook built twice: nothing to report.",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@"
+  ]
+}

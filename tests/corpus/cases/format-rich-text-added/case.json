@@ -1,0 +1,10 @@
+{
+  "description": "Part of a cell's text made bold (rich text): the text is unchanged, the formatting is not.",
+  "args": [],
+  "expect": [
+    "~ format A1: rich-text plain → mixed"
+  ],
+  "absent": [
+    "cells:"
+  ]
+}

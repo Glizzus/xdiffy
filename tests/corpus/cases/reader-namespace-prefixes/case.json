@@ -1,0 +1,10 @@
+{
+  "description": "Every element carries a namespace prefix (as some .NET writers do).",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@"
+  ]
+}

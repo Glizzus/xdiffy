@@ -1,0 +1,8 @@
+{
+  "description": "A cell note reworded.",
+  "args": [],
+  "expect": [
+    "~ comment B2: \"Pulled from CRM\" → \"Pulled from billing\""
+  ],
+  "absent": []
+}

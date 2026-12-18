@@ -1,0 +1,10 @@
+{
+  "description": "An existing placeholder used in a second cell is not a new placeholder.",
+  "args": [],
+  "expect": [
+    "+ F1:"
+  ],
+  "absent": [
+    "@@ placeholders @@"
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "description": "Number 2 replaced by the text \"2\": quoting makes the type change visible.",
+  "args": [],
+  "expect": [
+    "~ B5: 2 → \"2\""
+  ],
+  "absent": []
+}

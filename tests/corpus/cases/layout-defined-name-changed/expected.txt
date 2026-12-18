@@ -1,0 +1,6 @@
+--- old.xlsx
++++ new.xlsx
+workbook: 1 change
+
+@@ workbook @@
+~ defined name TaxRate: Sheet!$F$1 → Sheet!$G$1

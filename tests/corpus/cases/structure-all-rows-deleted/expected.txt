@@ -1,0 +1,11 @@
+--- old.xlsx
++++ new.xlsx
+sheet: 1 modified · cells: 1 changed, 16 removed · rows: -4
+
+@@ sheet: Sheet @@
+  rows deleted: 5-8 (old numbering)
+- row 5: A5 "Widget" | B5 2 | C5 9.5 | D5 =B5*C5
+- row 6: A6 "Gadget" | B6 1 | C6 20 | D6 =B6*C6
+- row 7: A7 "Gizmo" | B7 5 | C7 3.25 | D7 =B7*C7
+- row 8: A8 "Doohickey" | B8 3 | C8 7 | D8 =B8*C8
+~ D6 (was D10): =SUM(D5:D8) → =SUM(D5:D4)

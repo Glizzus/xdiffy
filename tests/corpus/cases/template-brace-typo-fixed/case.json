@@ -1,0 +1,10 @@
+{
+  "description": "Fixing a typo raises no warning and shows the placeholder as added.",
+  "args": [],
+  "expect": [
+    "+ {{ customer.name }}"
+  ],
+  "absent": [
+    "\n! "
+  ]
+}

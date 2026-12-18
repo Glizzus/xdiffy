@@ -1,0 +1,10 @@
+{
+  "description": "A script inserted a row without adjusting formulas: every formula below now points at the wrong cells.",
+  "args": [],
+  "expect": [
+    "rows inserted: 7",
+    "~ D8 (was D7): =B7*C7  (text unchanged, but its references were not adjusted for the shifted rows/columns)",
+    "D11 (was D10): =SUM(D5:D8)"
+  ],
+  "absent": []
+}

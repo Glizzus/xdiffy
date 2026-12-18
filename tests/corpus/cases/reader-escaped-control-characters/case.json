@@ -1,0 +1,10 @@
+{
+  "description": "_x000D_ style escapes decode to the same text as a literal character.",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@"
+  ]
+}

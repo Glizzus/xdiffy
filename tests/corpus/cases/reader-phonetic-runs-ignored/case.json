@@ -1,0 +1,10 @@
+{
+  "description": "Phonetic guide text (Japanese furigana) is not part of the cell's value.",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@"
+  ]
+}

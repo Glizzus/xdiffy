@@ -1,0 +1,9 @@
+{
+  "not-a-zip.xlsx": "not a valid xlsx",
+  "truncated.xlsx": "not a valid xlsx",
+  "zip-without-workbook.xlsx": "missing workbook part",
+  "legacy-xls-header.xlsx": "not a valid xlsx",
+  "html-export.xlsx": "not a valid xlsx",
+  "truncated-sheet-xml.xlsx": "truncated or malformed",
+  "sheet-part-missing.xlsx": "missing sheet part"
+}

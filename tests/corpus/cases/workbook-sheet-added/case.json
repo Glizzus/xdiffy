@@ -1,0 +1,10 @@
+{
+  "description": "A new sheet: its content is listed.",
+  "args": [],
+  "expect": [
+    "@@ sheet: Notes (sheet added) @@",
+    "+ row 1: A1 \"line 1\" | B1 10",
+    "sheet: 1 added"
+  ],
+  "absent": []
+}

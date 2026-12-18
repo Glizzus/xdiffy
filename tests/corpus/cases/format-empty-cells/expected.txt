@@ -1,0 +1,6 @@
+--- old.xlsx
++++ new.xlsx
+sheet: 1 modified · formatting: 6 cells
+
+@@ sheet: Sheet @@
+~ format F1:G3: fill none → #FFFF00

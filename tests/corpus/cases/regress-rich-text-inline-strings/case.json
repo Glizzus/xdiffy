@@ -1,0 +1,10 @@
+{
+  "description": "Rich-text run formatting changed (bold → italic) in the inline-string form openpyxl writes.",
+  "args": [],
+  "expect": [
+    "~ format F1: rich-text mixed → mixed (changed)"
+  ],
+  "absent": [
+    "cells:"
+  ]
+}

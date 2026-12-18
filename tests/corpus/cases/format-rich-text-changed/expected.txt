@@ -1,0 +1,6 @@
+--- old.xlsx
++++ new.xlsx
+sheet: 1 modified · formatting: 1 cell
+
+@@ sheet: Sheet @@
+~ format A1: rich-text mixed → mixed (changed)

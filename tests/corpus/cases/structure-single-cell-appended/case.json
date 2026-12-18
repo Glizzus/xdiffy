@@ -1,0 +1,10 @@
+{
+  "description": "One stray cell below the data reads as a cell, not as an inserted row.",
+  "args": [],
+  "expect": [
+    "+ A12: \"Thanks\""
+  ],
+  "absent": [
+    "rows inserted"
+  ]
+}

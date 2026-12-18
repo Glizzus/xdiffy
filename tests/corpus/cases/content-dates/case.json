@@ -1,0 +1,11 @@
+{
+  "description": "Date and datetime cells are shown as ISO dates, not serial numbers.",
+  "args": [],
+  "expect": [
+    "~ F1: 2024-01-15 → 2024-02-01",
+    "~ F2: 2024-01-15 09:30:00 → 2024-01-15 17:45:00"
+  ],
+  "absent": [
+    "format"
+  ]
+}

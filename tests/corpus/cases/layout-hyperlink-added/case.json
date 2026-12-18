@@ -1,0 +1,8 @@
+{
+  "description": "A hyperlink added to a cell.",
+  "args": [],
+  "expect": [
+    "+ hyperlink A1: https://example.com/invoices"
+  ],
+  "absent": []
+}

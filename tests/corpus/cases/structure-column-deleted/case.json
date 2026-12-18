@@ -1,0 +1,12 @@
+{
+  "description": "The reverse: one deleted column.",
+  "args": [],
+  "expect": [
+    "columns deleted: B",
+    "columns: -1"
+  ],
+  "absent": [
+    "\n~ ",
+    "\n+ "
+  ]
+}

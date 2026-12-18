@@ -1,0 +1,7 @@
+--- old.xlsx
++++ new.xlsx
+sheet: 1 modified · layout: 2 changes
+
+@@ sheet: Sheet @@
+- merge A1:C1
++ merge A1:D1

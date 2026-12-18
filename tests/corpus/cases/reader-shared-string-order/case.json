@@ -1,0 +1,10 @@
+{
+  "description": "The shared-string table in a different order.",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@"
+  ]
+}

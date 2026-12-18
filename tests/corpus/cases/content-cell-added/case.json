@@ -1,0 +1,9 @@
+{
+  "description": "A value typed into an empty cell.",
+  "args": [],
+  "expect": [
+    "+ F3: \"note\"",
+    "cells: 1 added"
+  ],
+  "absent": []
+}

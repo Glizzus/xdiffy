@@ -1,0 +1,12 @@
+{
+  "description": "A formula summing a range on another sheet, where a row was inserted inside that range.",
+  "args": [],
+  "expect": [
+    "@@ sheet: Other @@",
+    "rows inserted: 4"
+  ],
+  "absent": [
+    "@@ sheet: Main @@",
+    "\n~ "
+  ]
+}

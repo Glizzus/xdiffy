@@ -1,0 +1,8 @@
+{
+  "description": "Sheet order changed.",
+  "args": [],
+  "expect": [
+    "~ sheet order: Sheet, Notes → Notes, Sheet"
+  ],
+  "absent": []
+}

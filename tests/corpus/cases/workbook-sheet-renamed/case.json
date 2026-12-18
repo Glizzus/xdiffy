@@ -1,0 +1,12 @@
+{
+  "description": "A sheet renamed with its content untouched: detected by content, not listed as removed + added.",
+  "args": [],
+  "expect": [
+    "@@ sheet: Reference (renamed from Lookup) @@",
+    "sheet: 1 renamed"
+  ],
+  "absent": [
+    "sheet added",
+    "sheet removed"
+  ]
+}

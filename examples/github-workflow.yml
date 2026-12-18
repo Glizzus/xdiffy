@@ -1,0 +1,50 @@
+# Copy to .github/workflows/spreadsheet-diff.yml in a repository that tracks
+# .xlsx files. On every pull request that touches a workbook it posts (and
+# keeps updating) one comment with a readable diff of each changed file.
+name: Spreadsheet diff
+on:
+  pull_request:
+    paths: ["**/*.xlsx", "**/*.xlsm", "**/*.xltx"]
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  xdiffy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the base commit is needed to read the old workbooks
+
+      # Replace OWNER with wherever you host xdiffy (or download a prebuilt binary).
+      - name: Install xdiffy
+        run: cargo install --locked --git https://github.com/OWNER/xdiffy
+
+      - name: Diff changed workbooks
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          : > comment.md
+          git diff --name-status --no-renames -z "$BASE" HEAD -- '*.xlsx' '*.xlsm' '*.xltx' |
+          while IFS= read -r -d '' status && IFS= read -r -d '' path; do
+            case "$status" in
+              A) old=/dev/null;     new="$path" ;;
+              D) old="$BASE:$path"; new=/dev/null ;;
+              *) old="$BASE:$path"; new="$path" ;;
+            esac
+            # xdiffy reads "REV:path" straight from git; no temp files needed.
+            xdiffy --format markdown --label "$path" "$old" "$new" >> comment.md
+            echo >> comment.md
+          done
+          # GitHub rejects comments over 65536 characters.
+          if [ "$(wc -c < comment.md)" -gt 64000 ]; then
+            head -c 64000 comment.md > cut.md
+            printf '\n\n_… truncated. Run `xdiffy` locally for the full diff._\n' >> cut.md
+            mv cut.md comment.md
+          fi
+
+      - name: Comment on the pull request
+        if: hashFiles('comment.md') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh pr comment "${{ github.event.pull_request.number }}" --body-file comment.md --edit-last --create-if-none

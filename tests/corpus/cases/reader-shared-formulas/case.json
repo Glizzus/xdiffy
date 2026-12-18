@@ -1,0 +1,10 @@
+{
+  "description": "Excel's shared formulas (one master, the rest implied) expand to the same explicit formulas.",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@"
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "description": "Only the cached result of a formula differs (e.g. recalculation): ignored by default.",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@"
+  ]
+}

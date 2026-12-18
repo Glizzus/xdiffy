@@ -1,0 +1,10 @@
+{
+  "description": "A cell holding an empty string is the same as no cell.",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@"
+  ]
+}

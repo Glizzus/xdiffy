@@ -1,0 +1,9 @@
+{
+  "description": "A cell whose text and formatting both changed is reported in both sections.",
+  "args": [],
+  "expect": [
+    "~ A5: \"Widget\" → \"Widget Pro\"",
+    "~ format A5: bold off → on"
+  ],
+  "absent": []
+}

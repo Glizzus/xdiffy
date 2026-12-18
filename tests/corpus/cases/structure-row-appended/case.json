@@ -1,0 +1,10 @@
+{
+  "description": "A footer row with several cells added below the data.",
+  "args": [],
+  "expect": [
+    "+ row 12: A12 \"Thanks\" | B12 \"for\" | C12 \"ordering\""
+  ],
+  "absent": [
+    "\n~ "
+  ]
+}

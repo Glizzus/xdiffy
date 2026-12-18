@@ -1,0 +1,9 @@
+{
+  "description": "A normal formula turned into an array formula (Ctrl+Shift+Enter) evaluates differently.",
+  "args": [],
+  "expect": [
+    "B1"
+  ],
+  "absent": [],
+  "known_bug": "array formulas are read as ordinary formulas"
+}

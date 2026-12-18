@@ -1,0 +1,9 @@
+{
+  "description": "A row and a column hidden.",
+  "args": [],
+  "expect": [
+    "~ column visibility C: visible → hidden",
+    "~ row visibility 6: visible → hidden"
+  ],
+  "absent": []
+}

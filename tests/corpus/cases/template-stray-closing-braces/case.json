@@ -1,0 +1,8 @@
+{
+  "description": "Closing braces without an opening.",
+  "args": [],
+  "expect": [
+    "! Sheet!F1: closing }} without opening {{"
+  ],
+  "absent": []
+}

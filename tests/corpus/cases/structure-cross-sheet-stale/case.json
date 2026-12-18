@@ -1,0 +1,9 @@
+{
+  "description": "Another sheet still points at the old address after a row was inserted: now it reads the wrong cell.",
+  "args": [],
+  "expect": [
+    "@@ sheet: Summary @@",
+    "=Sheet!D10"
+  ],
+  "absent": []
+}

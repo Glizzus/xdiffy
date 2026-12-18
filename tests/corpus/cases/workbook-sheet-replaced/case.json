@@ -1,0 +1,11 @@
+{
+  "description": "A sheet removed and an unrelated one added under another name: not mistaken for a rename.",
+  "args": [],
+  "expect": [
+    "Changelog (sheet added)",
+    "Lookup (sheet removed)"
+  ],
+  "absent": [
+    "renamed"
+  ]
+}

@@ -1,0 +1,6 @@
+--- old.xlsx
++++ new.xlsx
+sheet: 1 modified · rows: +1
+
+@@ sheet: Sheet @@
+  rows inserted: 1

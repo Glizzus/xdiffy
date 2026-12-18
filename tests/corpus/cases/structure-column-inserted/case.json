@@ -1,0 +1,13 @@
+{
+  "description": "A column inserted the way Excel does it: one insertion, formulas to its right adjusted silently.",
+  "args": [],
+  "expect": [
+    "columns inserted: B",
+    "+ column B: B4 \"SKU\"",
+    "columns: +1"
+  ],
+  "absent": [
+    "\n~ ",
+    "\n- "
+  ]
+}

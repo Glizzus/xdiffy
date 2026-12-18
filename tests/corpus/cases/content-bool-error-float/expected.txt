@@ -1,0 +1,8 @@
+--- old.xlsx
++++ new.xlsx
+sheet: 1 modified · cells: 3 changed
+
+@@ sheet: Sheet @@
+~ F1: TRUE → FALSE
+~ F2: #N/A → #DIV/0!
+~ F3: 0.1 → -1234.5678

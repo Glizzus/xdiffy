@@ -1,0 +1,10 @@
+{
+  "description": "Number format changed on the price column.",
+  "args": [],
+  "expect": [
+    "~ format C5:C8: format General → #,##0.00"
+  ],
+  "absent": [
+    "cells:"
+  ]
+}

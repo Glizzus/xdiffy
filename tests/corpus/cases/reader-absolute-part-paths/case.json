@@ -1,0 +1,10 @@
+{
+  "description": "Relationship targets written as absolute paths, workbook at an unusual location.",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@"
+  ]
+}

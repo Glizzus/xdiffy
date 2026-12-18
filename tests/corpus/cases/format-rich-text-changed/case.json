@@ -1,0 +1,8 @@
+{
+  "description": "Rich-text run formatting changed from bold to italic.",
+  "args": [],
+  "expect": [
+    "rich-text mixed → mixed (changed)"
+  ],
+  "absent": []
+}

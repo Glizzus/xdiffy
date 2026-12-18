@@ -1,0 +1,47 @@
+--- old.xlsx
++++ new.xlsx
+sheet: 1 modified · cells: 1 changed, 160 added · rows: +40
+
+@@ sheet: Sheet @@
+  rows inserted: 9-48
++ row 9: A9 "Item 1" | B9 1 | C9 1 | D9 =B9*C9
++ row 10: A10 "Item 2" | B10 2 | C10 1 | D10 =B10*C10
++ row 11: A11 "Item 3" | B11 3 | C11 1 | D11 =B11*C11
++ row 12: A12 "Item 4" | B12 4 | C12 1 | D12 =B12*C12
++ row 13: A13 "Item 5" | B13 5 | C13 1 | D13 =B13*C13
++ row 14: A14 "Item 6" | B14 6 | C14 1 | D14 =B14*C14
++ row 15: A15 "Item 7" | B15 7 | C15 1 | D15 =B15*C15
++ row 16: A16 "Item 8" | B16 8 | C16 1 | D16 =B16*C16
++ row 17: A17 "Item 9" | B17 9 | C17 1 | D17 =B17*C17
++ row 18: A18 "Item 10" | B18 10 | C18 1 | D18 =B18*C18
++ row 19: A19 "Item 11" | B19 11 | C19 1 | D19 =B19*C19
++ row 20: A20 "Item 12" | B20 12 | C20 1 | D20 =B20*C20
++ row 21: A21 "Item 13" | B21 13 | C21 1 | D21 =B21*C21
++ row 22: A22 "Item 14" | B22 14 | C22 1 | D22 =B22*C22
++ row 23: A23 "Item 15" | B23 15 | C23 1 | D23 =B23*C23
++ row 24: A24 "Item 16" | B24 16 | C24 1 | D24 =B24*C24
++ row 25: A25 "Item 17" | B25 17 | C25 1 | D25 =B25*C25
++ row 26: A26 "Item 18" | B26 18 | C26 1 | D26 =B26*C26
++ row 27: A27 "Item 19" | B27 19 | C27 1 | D27 =B27*C27
++ row 28: A28 "Item 20" | B28 20 | C28 1 | D28 =B28*C28
++ row 29: A29 "Item 21" | B29 21 | C29 1 | D29 =B29*C29
++ row 30: A30 "Item 22" | B30 22 | C30 1 | D30 =B30*C30
++ row 31: A31 "Item 23" | B31 23 | C31 1 | D31 =B31*C31
++ row 32: A32 "Item 24" | B32 24 | C32 1 | D32 =B32*C32
++ row 33: A33 "Item 25" | B33 25 | C33 1 | D33 =B33*C33
++ row 34: A34 "Item 26" | B34 26 | C34 1 | D34 =B34*C34
++ row 35: A35 "Item 27" | B35 27 | C35 1 | D35 =B35*C35
++ row 36: A36 "Item 28" | B36 28 | C36 1 | D36 =B36*C36
++ row 37: A37 "Item 29" | B37 29 | C37 1 | D37 =B37*C37
++ row 38: A38 "Item 30" | B38 30 | C38 1 | D38 =B38*C38
++ row 39: A39 "Item 31" | B39 31 | C39 1 | D39 =B39*C39
++ row 40: A40 "Item 32" | B40 32 | C40 1 | D40 =B40*C40
++ row 41: A41 "Item 33" | B41 33 | C41 1 | D41 =B41*C41
++ row 42: A42 "Item 34" | B42 34 | C42 1 | D42 =B42*C42
++ row 43: A43 "Item 35" | B43 35 | C43 1 | D43 =B43*C43
++ row 44: A44 "Item 36" | B44 36 | C44 1 | D44 =B44*C44
++ row 45: A45 "Item 37" | B45 37 | C45 1 | D45 =B45*C45
++ row 46: A46 "Item 38" | B46 38 | C46 1 | D46 =B46*C46
++ row 47: A47 "Item 39" | B47 39 | C47 1 | D47 =B47*C47
++ row 48: A48 "Item 40" | B48 40 | C48 1 | D48 =B48*C48
+~ D50 (was D10): =SUM(D5:D8) → =SUM(D5:D48)

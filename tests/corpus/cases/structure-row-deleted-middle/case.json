@@ -1,0 +1,13 @@
+{
+  "description": "The reverse: one deleted row.",
+  "args": [],
+  "expect": [
+    "rows deleted: 7",
+    "- row 7: A7 \"Sprocket\"",
+    "rows: -1"
+  ],
+  "absent": [
+    "\n~ ",
+    "\n+ "
+  ]
+}

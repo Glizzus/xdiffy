@@ -1,0 +1,9 @@
+{
+  "description": "The same fill applied to a rectangular block is one range, not sixteen lines.",
+  "args": [],
+  "expect": [
+    "~ format A5:D8: fill none → #E2EFDA",
+    "formatting: 16 cells"
+  ],
+  "absent": []
+}

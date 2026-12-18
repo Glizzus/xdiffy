@@ -1,0 +1,12 @@
+{
+  "description": "A column inserted directly left of a formula column that has no header.",
+  "args": [],
+  "expect": [
+    "columns inserted: C",
+    "+ column C: C1 \"n1\""
+  ],
+  "absent": [
+    "\n~ ",
+    "\n- "
+  ]
+}

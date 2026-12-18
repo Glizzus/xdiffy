@@ -1,0 +1,8 @@
+--- old.xlsx
++++ new.xlsx
+sheet: 1 modified · layout: 3 changes
+
+@@ sheet: Sheet @@
+~ column width C: default → 13
+~ column visibility C: visible → hidden
+~ row visibility 6: visible → hidden

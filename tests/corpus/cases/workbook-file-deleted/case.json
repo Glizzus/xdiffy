@@ -1,0 +1,9 @@
+{
+  "description": "The new side is empty (a deleted file).",
+  "args": [],
+  "expect": [
+    "@@ sheet: Sheet (sheet removed) @@",
+    "- {{ customer.name }}"
+  ],
+  "absent": []
+}

@@ -1,0 +1,12 @@
+{
+  "description": "--sheet restricts the comparison: the change on the other sheet is not reported.",
+  "args": [
+    "--sheet=Sheet"
+  ],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@"
+  ]
+}

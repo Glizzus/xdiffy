@@ -1,0 +1,19 @@
+--- old.xlsx
++++ new.xlsx
+sheets: 1 added, 1 removed · cells: 12 added, 12 removed
+
+@@ sheet: Changelog (sheet added) @@
++ row 1: A1 "entry 1" | B1 10
++ row 2: A2 "entry 2" | B2 20
++ row 3: A3 "entry 3" | B3 30
++ row 4: A4 "entry 4" | B4 40
++ row 5: A5 "entry 5" | B5 50
++ row 6: A6 "entry 6" | B6 60
+
+@@ sheet: Lookup (sheet removed) @@
+- row 1: A1 "line 1" | B1 10
+- row 2: A2 "line 2" | B2 20
+- row 3: A3 "line 3" | B3 30
+- row 4: A4 "line 4" | B4 40
+- row 5: A5 "line 5" | B5 50
+- row 6: A6 "line 6" | B6 60
