@@ -16,9 +16,11 @@ jobs:
         with:
           fetch-depth: 0 # the base commit is needed to read the old workbooks
 
-      # Builds from source (about a minute). Add `--tag vX.Y.Z` to pin a release.
+      # Pinned to an exact commit, so the tool cannot change underneath you.
+      # To upgrade, replace the hash with a newer commit from the xdiffy repo.
+      # Builds from source (about a minute).
       - name: Install xdiffy
-        run: cargo install --locked --git https://github.com/Glizzus/xdiffy
+        run: cargo install --locked --git https://github.com/Glizzus/xdiffy --rev 82871efbc958f7fa20d9631171554163d03dfe11
 
       - name: Diff changed workbooks
         env:
