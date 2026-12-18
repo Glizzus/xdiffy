@@ -1,0 +1,12 @@
+{
+  "description": "A {{ value }} marker renamed: reported as the cell change it is, nothing more.",
+  "args": [],
+  "expect": [
+    "~ B2: \"{{ customer }}\" → \"{{ client }}\"",
+    "cells: 1 changed"
+  ],
+  "absent": [
+    "placeholders",
+    "\n! "
+  ]
+}

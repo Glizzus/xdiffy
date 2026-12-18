@@ -69,8 +69,6 @@ fn invariants(a: &Workbook, b: &Workbook, d: &WorkbookDiff, opt: &Options, probl
         ("columns inserted/deleted", s.cols_inserted, r.cols_deleted),
         ("columns deleted/inserted", s.cols_deleted, r.cols_inserted),
         ("formatted cells", s.style_cells, r.style_cells),
-        ("placeholders added/removed", s.placeholders_added, r.placeholders_removed),
-        ("placeholders removed/added", s.placeholders_removed, r.placeholders_added),
     ];
     for (what, fwd, back) in mirrored {
         if fwd != back {
@@ -98,7 +96,7 @@ fn invariants(a: &Workbook, b: &Workbook, d: &WorkbookDiff, opt: &Options, probl
         problems.push("markdown output has unbalanced <details>".into());
     }
     let has_changes = text(d).lines().skip(3).any(|l| !l.trim().is_empty());
-    if d.identical == has_changes && d.warnings.is_empty() && d.placeholders.added.is_empty() && d.placeholders.removed.is_empty() {
+    if d.identical == has_changes {
         problems.push(format!("`identical` is {} but the text output says otherwise", d.identical));
     }
 }

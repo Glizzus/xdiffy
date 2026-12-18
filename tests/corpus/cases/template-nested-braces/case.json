@@ -1,8 +1,0 @@
-{
-  "description": "A second {{ before the first is closed.",
-  "args": [],
-  "expect": [
-    "! Sheet!F1: nested or unclosed"
-  ],
-  "absent": []
-}

@@ -4,7 +4,6 @@ use crate::a1::{MAX_COL, MAX_ROW, Range, cell_name, coalesce, col_name, runs};
 use crate::align::{Alignment, align};
 use crate::formula;
 use crate::model::{Cell, Sheet, Value, Workbook, cell_literal, dim_str, quote};
-use crate::template;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::hash::{Hash, Hasher};
@@ -159,20 +158,6 @@ impl SheetDiff {
     }
 }
 
-#[derive(Serialize, Debug, Clone)]
-pub struct Placeholder {
-    pub tag: String,
-    pub cells: Vec<String>,
-}
-
-#[derive(Serialize, Debug, Clone, Default)]
-pub struct PlaceholderDiff {
-    /// Tags that exist only in the new workbook.
-    pub added: Vec<Placeholder>,
-    /// Tags that exist only in the old workbook.
-    pub removed: Vec<Placeholder>,
-}
-
 #[derive(Serialize, Debug, Clone, Default)]
 pub struct Summary {
     pub sheets_added: usize,
@@ -189,8 +174,6 @@ pub struct Summary {
     pub style_cells: usize,
     pub layout_changes: usize,
     pub workbook_changes: usize,
-    pub placeholders_added: usize,
-    pub placeholders_removed: usize,
 }
 
 #[derive(Serialize, Debug, Clone)]
@@ -202,9 +185,6 @@ pub struct WorkbookDiff {
     /// Workbook-level changes: defined names, sheet order, embedded objects.
     pub workbook: Vec<Change>,
     pub sheets: Vec<SheetDiff>,
-    pub placeholders: PlaceholderDiff,
-    /// Template lint: brace problems introduced by the new workbook.
-    pub warnings: Vec<String>,
 }
 
 // ---------------------------------------------------------------------------
@@ -996,45 +976,6 @@ fn layout_diff(a: &Sheet, b: &Sheet, maps: &Maps, shifts: &Shifts, out: &mut Vec
     keyed("table", &tables_a, &tables_b, out);
 }
 
-/// Tag -> cells (`Sheet!A1`) using it.
-pub type TagLocations = BTreeMap<String, Vec<String>>;
-/// (cell, text, problem)
-pub type BraceProblem = (String, String, &'static str);
-
-/// All template tags of a workbook: tag -> locations, plus brace problems.
-pub fn placeholders(wb: &Workbook, sheets: &[String]) -> (TagLocations, Vec<BraceProblem>) {
-    let mut tags: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    let mut problems = Vec::new();
-    for s in &wb.sheets {
-        if !sheets.is_empty() && !sheets.contains(&s.name) {
-            continue;
-        }
-        for c in &s.cells {
-            let text: &str = match (&c.value, &c.formula) {
-                (_, Some(f)) => f,
-                (Value::Text(t), None) => t,
-                _ => continue,
-            };
-            if !text.contains('{') && !text.contains('}') {
-                continue;
-            }
-            // Formulas use single braces for array constants; only scan them for tags.
-            let scan = template::scan(text);
-            let loc = format!("{}!{}", s.name, cell_name(c.row, c.col));
-            for t in scan.tags {
-                let cells = tags.entry(t).or_default();
-                if cells.last() != Some(&loc) {
-                    cells.push(loc.clone());
-                }
-            }
-            if let (Some(p), None) = (scan.problem, &c.formula) {
-                problems.push((loc, text.to_string(), p));
-            }
-        }
-    }
-    (tags, problems)
-}
-
 fn sheet_similarity(a: &View, b: &View) -> f32 {
     let bag = |v: &View| {
         let mut x: Vec<u64> = v.row_hash.iter().copied().filter(|&h| h != 0).collect();
@@ -1207,34 +1148,6 @@ pub fn diff(wa: &Workbook, wb: &Workbook, old_label: &str, new_label: &str, opt:
         }
     }
 
-    // Template placeholders
-    let (tags_a, problems_a) = placeholders(wa, &opt.sheets);
-    let (tags_b, problems_b) = placeholders(wb, &opt.sheets);
-    let mut ph = PlaceholderDiff::default();
-    for (t, cells) in &tags_b {
-        if !tags_a.contains_key(t) {
-            ph.added.push(Placeholder { tag: t.clone(), cells: cells.clone() });
-        }
-    }
-    for (t, cells) in &tags_a {
-        if !tags_b.contains_key(t) {
-            ph.removed.push(Placeholder { tag: t.clone(), cells: cells.clone() });
-        }
-    }
-    // Only brace problems the new workbook introduced: each broken text that
-    // already existed excuses one occurrence of the same text.
-    let mut known: HashMap<&str, usize> = HashMap::new();
-    for p in &problems_a {
-        *known.entry(p.1.as_str()).or_default() += 1;
-    }
-    let mut warnings: Vec<String> = Vec::new();
-    for (loc, text, problem) in &problems_b {
-        match known.get_mut(text.as_str()) {
-            Some(n) if *n > 0 => *n -= 1,
-            _ => warnings.push(format!("{loc}: {problem}: {}", quote(text))),
-        }
-    }
-
     let mut s = Summary::default();
     let count = |v: &[String]| -> usize {
         v.iter()
@@ -1279,8 +1192,6 @@ pub fn diff(wa: &Workbook, wb: &Workbook, old_label: &str, new_label: &str, opt:
         s.layout_changes += d.layout.len();
     }
     s.workbook_changes = workbook.len();
-    s.placeholders_added = ph.added.len();
-    s.placeholders_removed = ph.removed.len();
 
     WorkbookDiff {
         old: old_label.to_string(),
@@ -1289,7 +1200,5 @@ pub fn diff(wa: &Workbook, wb: &Workbook, old_label: &str, new_label: &str, opt:
         summary: s,
         workbook,
         sheets,
-        placeholders: ph,
-        warnings,
     }
 }

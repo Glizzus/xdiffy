@@ -1,8 +1,8 @@
 {
-  "description": "A script inserts a row with openpyxl: a brace typo, stale formulas, and a merge/freeze that stayed put are all surfaced.",
+  "description": "A script inserts a row with openpyxl: stale formulas and a merge/freeze that stayed put are surfaced.",
   "args": [],
   "expect": [
-    "! Sheet!B3: opening {{ without closing }}",
+    "+ row 3: A3 \"PO number\" | B3 \"{{ po_number }}\"",
     "rows inserted: 3",
     "references were not adjusted"
   ],

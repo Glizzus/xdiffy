@@ -57,7 +57,7 @@ fn identical_workbooks() {
 }
 
 #[test]
-fn placeholder_rename_is_one_cell_and_a_placeholder_change() {
+fn brace_markers_are_plain_cell_text() {
     let a = invoice(|_| {});
     let b = invoice(|ws| {
         ws.write(1, 1, "{{ customer.full_name }}").unwrap();
@@ -69,21 +69,11 @@ fn placeholder_rename_is_one_cell_and_a_placeholder_change() {
     assert_eq!(s.cells[0].addr, "B2");
     assert_eq!(s.cells[0].kind, Kind::Modified);
     assert_eq!(s.cells[0].old.as_deref(), Some("\"{{ customer.name }}\""));
-    assert_eq!(d.placeholders.added[0].tag, "{{ customer.full_name }}");
-    assert_eq!(d.placeholders.added[0].cells, ["Invoice!B2"]);
-    assert_eq!(d.placeholders.removed[0].tag, "{{ customer.name }}");
+    assert_eq!(s.cells[0].new.as_deref(), Some("\"{{ customer.full_name }}\""));
+    // Markers get no special treatment: no inventory, no lint.
+    let text = render::text::render(&d, &RenderOptions::default());
+    assert!(!text.contains("placeholder") && !text.contains("\n! "), "{text}");
     assert!(s.styles.is_empty() && s.layout.is_empty());
-}
-
-#[test]
-fn broken_braces_warn() {
-    let a = invoice(|_| {});
-    let b = invoice(|ws| {
-        ws.write(1, 1, "{{ customer.name }").unwrap();
-    });
-    let d = run(&a, &b);
-    assert_eq!(d.warnings.len(), 1, "{:?}", d.warnings);
-    assert!(d.warnings[0].starts_with("Invoice!B2"));
 }
 
 /// Same as `invoice` but with an extra item row inserted before the totals.

@@ -1,6 +1,6 @@
 # xdiffy test corpus
 
-163 pairs of workbooks, each with a stated intent and a golden diff, plus a
+150 pairs of workbooks, each with a stated intent and a golden diff, plus a
 handful of invalid files. `cargo test --test corpus` runs all of it; no Python
 is needed to run the tests, only to regenerate the fixtures.
 
@@ -19,13 +19,13 @@ tests/corpus/
 | Prefix | Cases | What it pins down |
 |---|---:|---|
 | `content-` | 19 | Text, numbers, booleans, errors, dates, formulas; type changes; unicode, escapes, clipping; cached values |
-| `template-` | 17 | `{{ }}` / `{% %}` inventory: renamed, added, removed, moved, reused tags; every kind of brace typo; what is *not* a tag |
+| `braces-` | 8 | `{{ value }}` markers are plain cell text: renamed, added, removed, respaced, unbalanced, moved; never inventoried or linted |
 | `structure-` | 25 | Rows/columns inserted, deleted, appended, moved, duplicated; formulas, merges and cross-sheet references that did or did not follow |
 | `format-` | 21 | Fonts, fills, borders, number formats, alignment, protection, theme colours, rich text; grouping into ranges; id reshuffles |
 | `layout-` | 26 | Widths, heights, hidden lines, merges, freeze panes, validations, conditional formats, hyperlinks, comments, names, page setup |
 | `workbook-` | 15 | Sheets added, removed, renamed, reordered, hidden, filtered; added/deleted files; images |
 | `reader-` | 14 | Different XML encodings of the *same* workbook (shared vs inline strings, shared formulas, namespace prefixes, missing addresses, date systems…) |
-| `regress-` | 23 | Bugs found by adversarial testing, one case each |
+| `regress-` | 19 | Bugs found by adversarial testing, one case each |
 | `scenario-` | 3 | Realistic multi-change template revisions |
 
 Two fixture sources are used on purpose: **openpyxl** (what scripts and most

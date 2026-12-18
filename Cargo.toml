@@ -2,7 +2,7 @@
 name = "xdiffy"
 version = "0.1.0"
 edition = "2024"
-description = "Semantic, text-first diff for .xlsx workbooks and templates"
+description = "Semantic, text-first diff for .xlsx workbooks: values, styles, formatting"
 license = "MIT"
 
 [dependencies]

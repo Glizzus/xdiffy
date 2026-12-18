@@ -1,0 +1,11 @@
+{
+  "description": "A marker replaced by literal text.",
+  "args": [],
+  "expect": [
+    "~ B2: \"{{ customer }}\" → \"ACME Ltd\""
+  ],
+  "absent": [
+    "placeholders",
+    "\n! "
+  ]
+}

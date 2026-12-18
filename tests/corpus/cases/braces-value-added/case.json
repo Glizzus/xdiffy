@@ -1,0 +1,11 @@
+{
+  "description": "A marker typed into an empty cell.",
+  "args": [],
+  "expect": [
+    "+ B3: \"{{ email }}\""
+  ],
+  "absent": [
+    "placeholders",
+    "\n! "
+  ]
+}

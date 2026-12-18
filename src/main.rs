@@ -5,12 +5,11 @@ use xdiffy::model::Workbook;
 use xdiffy::render::{self, RenderOptions, show};
 
 const HELP: &str = "\
-xdiffy — a semantic, text-first diff for .xlsx workbooks and templates
+xdiffy — a semantic, text-first diff for .xlsx workbooks
 
 USAGE:
     xdiffy [diff] [OPTIONS] <OLD> <NEW>     Compare two workbooks
     xdiffy show [OPTIONS] <FILE>            Dump one workbook as stable text
-    xdiffy placeholders [OPTIONS] <FILE>    List {{ template }} tags and brace problems
 
     <OLD>/<NEW>/<FILE> may be a path, a git object like HEAD~1:path/to/file.xlsx,
     or /dev/null (an empty workbook, for added/deleted files).
@@ -62,7 +61,7 @@ fn parse_args(args: Vec<String>) -> Result<Cli, String> {
     let mut cli = Cli { format: "text".into(), color: "auto".into(), ..Default::default() };
     let mut it = args.into_iter().peekable();
     if let Some(first) = it.peek()
-        && matches!(first.as_str(), "diff" | "show" | "placeholders" | "vars")
+        && matches!(first.as_str(), "diff" | "show")
     {
         cli.command = it.next().unwrap();
     }
@@ -197,25 +196,20 @@ fn run() -> Result<ExitCode, String> {
         other => return Err(format!("unknown --color value '{other}'")),
     };
 
-    if cli.command == "show" || cli.command == "placeholders" || cli.command == "vars" {
+    if cli.command == "show" {
         let [file] = cli.files.as_slice() else {
             return Err(format!("`xdiffy {}` takes exactly one file (see --help)", cli.command));
         };
         let wb = load(file)?;
         check_sheet_names(&cli.diff.sheets, &[&wb])?;
-        if cli.command == "show" {
-            let o = show::ShowOptions {
-                styles: cli.diff.styles,
-                layout: cli.diff.layout,
-                cached_values: cli.diff.cached_values,
-                sheets: cli.diff.sheets.clone(),
-            };
-            emit(&if cli.format == "json" { show::json(&wb, &o) } else { show::text(&wb, &o) });
-            return Ok(ExitCode::SUCCESS);
-        }
-        let (out, problems) = show::placeholder_report(&wb, &cli.diff.sheets, cli.format == "json");
-        emit(&out);
-        return Ok(if problems && cli.exit_code { ExitCode::from(1) } else { ExitCode::SUCCESS });
+        let o = show::ShowOptions {
+            styles: cli.diff.styles,
+            layout: cli.diff.layout,
+            cached_values: cli.diff.cached_values,
+            sheets: cli.diff.sheets.clone(),
+        };
+        emit(&if cli.format == "json" { show::json(&wb, &o) } else { show::text(&wb, &o) });
+        return Ok(ExitCode::SUCCESS);
     }
 
     let [old, new] = cli.files.as_slice() else {

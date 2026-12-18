@@ -1,7 +1,0 @@
---- old.xlsx
-+++ new.xlsx
-sheet: 1 modified · cells: 1 added
-! Sheet!F1: closing }} without opening {{: "total }}"
-
-@@ sheet: Sheet @@
-+ F1: "total }}"

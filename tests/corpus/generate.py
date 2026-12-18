@@ -82,7 +82,7 @@ NO_DIFF = dict(expect=["no differences"], absent=["@@"])
 ITEMS = [("Widget", 2, 9.5), ("Gadget", 1, 20), ("Gizmo", 5, 3.25), ("Doohickey", 3, 7)]
 
 
-def invoice(ws, items=ITEMS, top=0, sku=False, title="Invoice {{ invoice.number }}", customer="{{ customer.name }}", total=None):
+def invoice(ws, items=ITEMS, top=0, sku=False, title="Invoice {{ number }}", customer="{{ customer }}", total=None):
     """Lay out the template. `top` shifts everything down, `sku` adds a column B.
     Formulas are written the way Excel would leave them after such a shift."""
     cols = ["Item"] + (["SKU"] if sku else []) + ["Qty", "Price", "Total"]
@@ -286,50 +286,24 @@ case("content-empty-string-is-empty", "A cell holding an empty string is the sam
      inv(), inv(set_("F1", "")), **NO_DIFF)
 
 # ==========================================================================
-# templates
+# braces: {{ value }} markers are ordinary cell text, compared like any value
 # ==========================================================================
 
-case("template-placeholder-renamed", "A placeholder renamed in place.", inv(), inv(customer="{{ customer.display_name }}"),
-     expect=['~ B2: "{{ customer.name }}" → "{{ customer.display_name }}"', "- {{ customer.name }}  (Sheet!B2)", "+ {{ customer.display_name }}  (Sheet!B2)", "placeholders: +1 -1"])
-case("template-placeholder-added", "A new placeholder in a new cell.", inv(), inv(set_("B3", "{{ customer.email }}")),
-     expect=['+ B3: "{{ customer.email }}"', "+ {{ customer.email }}  (Sheet!B3)"], absent=["- {{"])
-case("template-placeholder-removed", "A placeholder replaced by literal text.", inv(), inv(customer="ACME Ltd"),
-     expect=["- {{ customer.name }}  (Sheet!B2)", '"ACME Ltd"'], absent=["+ {{"])
-case("template-whitespace-only", "{{customer.name}} vs {{ customer.name }}: the cell text changed, the placeholder inventory did not.",
-     inv(customer="{{customer.name}}"), inv(), expect=['~ B2: "{{customer.name}}" → "{{ customer.name }}"'], absent=["@@ placeholders @@"])
-case("template-placeholder-moved", "A placeholder moved to another cell: still the same set of placeholders.",
-     inv(), inv(lambda wb, ws: (ws.__setitem__("B2", None), ws.__setitem__("C2", "{{ customer.name }}"))),
-     expect=["- B2:", "+ C2:"], absent=["@@ placeholders @@"])
-case("template-reused-placeholder", "An existing placeholder used in a second cell is not a new placeholder.",
-     inv(), inv(set_("F1", "Dear {{ customer.name }},")), expect=["+ F1:"], absent=["@@ placeholders @@"])
-case("template-filter-changed", "A filter added inside the braces is a different tag.",
-     inv(set_("F1", "{{ total }}")), inv(set_("F1", "{{ total | currency }}")), expect=["- {{ total }}", "+ {{ total | currency }}"])
-
-
-def loop(wb, ws):
-    ws.insert_rows(5)
-    ws["A5"] = "{% for item in items %}"
-    ws["A6"], ws["B6"], ws["C6"], ws["D6"] = "{{ item.name }}", "{{ item.qty }}", "{{ item.price }}", "=B6*C6"
-    ws["A7"] = "{% endfor %}"
-
-
-case("template-loop-block", "Static rows replaced by a {% for %} block.",
-     inv(items=ITEMS[:1]), book(lambda wb, ws: (invoice(ws, items=[("x", 1, 1)]), ws.delete_rows(5), loop(wb, ws))),
-     expect=["+ {% for item in items %}", "+ {% endfor %}", "+ {{ item.name }}"])
-case("template-brace-typo-introduced", "A closing brace dropped: flagged as a warning.", inv(), inv(customer="{{ customer.name }"),
-     expect=["! Sheet!B2: opening {{ without closing }}", "- {{ customer.name }}"])
-case("template-brace-typo-preexisting", "The typo was already there; an unrelated edit must not re-raise it.",
-     inv(customer="{{ customer.name }"), inv(set_("A5", "Widget Pro"), customer="{{ customer.name }"), expect=["~ A5:"], absent=["\n! "])
-case("template-brace-typo-fixed", "Fixing a typo raises no warning and shows the placeholder as added.",
-     inv(customer="{{ customer.name }"), inv(), expect=["+ {{ customer.name }}"], absent=["\n! "])
-case("template-stray-closing-braces", "Closing braces without an opening.", inv(), inv(set_("F1", "total }}")), expect=["! Sheet!F1: closing }} without opening {{"])
-case("template-empty-placeholder", "{{ }} with nothing inside.", inv(), inv(set_("F1", "{{ }}")), expect=["! Sheet!F1: empty placeholder"])
-case("template-nested-braces", "A second {{ before the first is closed.", inv(), inv(set_("F1", "{{ a {{ b }}")), expect=["! Sheet!F1: nested or unclosed"])
-case("template-single-braces-are-text", "Single braces are ordinary text: no warning, no placeholder.",
-     inv(set_("F1", "{name}")), inv(set_("F1", "{full_name}")), expect=['~ F1: "{name}" → "{full_name}"'], absent=["\n! ", "@@ placeholders @@"])
-case("template-placeholder-in-formula", "A placeholder embedded in a formula string is still inventoried.",
-     inv(), inv(set_("F1", '="Total: "&"{{ grand_total }}"')), expect=["+ {{ grand_total }}  (Sheet!F1)"], absent=["\n! "])
-case("template-comment-tag", "{# comments #} are not placeholders.", inv(), inv(set_("F1", "{# reviewer note #}")), expect=["+ F1:"], absent=["@@ placeholders @@", "\n! "])
+PLAIN = ["placeholders", "\n! "]
+case("braces-value-renamed", "A {{ value }} marker renamed: reported as the cell change it is, nothing more.",
+     inv(), inv(customer="{{ client }}"), expect=['~ B2: "{{ customer }}" → "{{ client }}"', "cells: 1 changed"], absent=PLAIN)
+case("braces-value-added", "A marker typed into an empty cell.", inv(), inv(set_("B3", "{{ email }}")), expect=['+ B3: "{{ email }}"'], absent=PLAIN)
+case("braces-value-removed", "A marker replaced by literal text.", inv(), inv(customer="ACME Ltd"), expect=['~ B2: "{{ customer }}" → "ACME Ltd"'], absent=PLAIN)
+case("braces-spacing", "{{customer}} vs {{ customer }} is a text change.", inv(customer="{{customer}}"), inv(),
+     expect=['~ B2: "{{customer}}" → "{{ customer }}"'], absent=PLAIN)
+case("braces-unbalanced", "A dropped closing brace is just different text; xdiffy does not lint markers.",
+     inv(), inv(customer="{{ customer }"), expect=['~ B2: "{{ customer }}" → "{{ customer }"'], absent=PLAIN)
+case("braces-inside-longer-text", "A marker inside a sentence.", inv(set_("F1", "Dear {{ customer }},")), inv(set_("F1", "Hello {{ customer }},")),
+     expect=['~ F1: "Dear {{ customer }}," → "Hello {{ customer }},"'], absent=PLAIN)
+case("braces-in-formula", "A marker embedded in a formula string.", inv(), inv(set_("F1", '="Total: "&"{{ total }}"')),
+     expect=['+ F1: ="Total: "&"{{ total }}"'], absent=PLAIN)
+case("braces-moved", "A marker moved to the neighbouring cell.",
+     inv(), inv(lambda wb, ws: (ws.__setitem__("B2", None), ws.__setitem__("C2", "{{ customer }}"))), expect=["- B2:", "+ C2:"], absent=PLAIN)
 
 # ==========================================================================
 # structure: inserted / deleted rows and columns
@@ -628,8 +602,8 @@ case("workbook-sheet-filter-match", "--sheet on the sheet that did change.",
      inv(add_sheet("Notes")), inv(chain(add_sheet("Notes", tweak=lambda s: s.__setitem__("B3", 99)), set_("A5", "x"))), args=["--sheet=Notes"],
      expect=["~ B3: 30 → 99"], absent=["@@ sheet: Sheet @@"])
 case("workbook-file-added", "The old side is empty (a newly added file, as git passes /dev/null).", b"", inv(),
-     expect=["@@ sheet: Sheet (sheet added) @@", "+ {{ customer.name }}"])
-case("workbook-file-deleted", "The new side is empty (a deleted file).", inv(), b"", expect=["@@ sheet: Sheet (sheet removed) @@", "- {{ customer.name }}"])
+     expect=["@@ sheet: Sheet (sheet added) @@", 'B2 "{{ customer }}"'])
+case("workbook-file-deleted", "The new side is empty (a deleted file).", inv(), b"", expect=["@@ sheet: Sheet (sheet removed) @@", 'B2 "{{ customer }}"'])
 case("workbook-many-sheets", "Twelve sheets, one cell changed on the ninth.",
      inv(chain(*[add_sheet(f"S{i}") for i in range(12)])), inv(chain(*[add_sheet(f"S{i}", tweak=(lambda s: s.__setitem__("B2", 0)) if i == 8 else None) for i in range(12)])),
      expect=["@@ sheet: S8 @@", "~ B2: 20 → 0", "sheet: 1 modified"])
@@ -721,7 +695,7 @@ def styled_invoice(wb, ws):
 
 
 def styled_invoice_v2(wb, ws):
-    invoice(ws, items=MID, customer="{{ customer.display_name }}")
+    invoice(ws, items=MID, customer="{{ client }}")
     ws["A1"].font = Font(bold=True, size=18)
     ws.merge_cells("A1:D1")
     for c in ws["A4:D4"][0]:
@@ -729,7 +703,7 @@ def styled_invoice_v2(wb, ws):
     for r in range(5, 12):
         ws.cell(r, 4).number_format = "#,##0.00"
     ws["D11"].font = Font(bold=True)
-    ws["A13"] = "Thank you, {{ customer.display_name }}!"
+    ws["A13"] = "Thank you, {{ client }}!"
     ws.column_dimensions["A"].width = 40
     ws.freeze_panes = "A5"
     look = wb.create_sheet("Lookup")
@@ -739,47 +713,46 @@ def styled_invoice_v2(wb, ws):
     wb.create_sheet("Changelog")["A1"] = "v2: sprocket line, new header colour"
 
 
-case("scenario-invoice-revision", "A typical template revision: renamed placeholder, a new line item, restyled header, wider column, a lookup value and a new sheet.",
+case("scenario-invoice-revision", "A typical template revision: renamed marker, a new line item, restyled header, wider column, a lookup value and a new sheet.",
      book(styled_invoice), book(styled_invoice_v2),
-     expect=["- {{ customer.name }}", "+ {{ customer.display_name }}  (Sheet!B2, Sheet!A13)", "rows inserted: 7", "~ format A4:D4: fill #DDEBF7 → #FFF2CC",
+     expect=['~ B2: "{{ customer }}" → "{{ client }}"', '+ A13: "Thank you, {{ client }}!"', "rows inserted: 7", "~ format A4:D4: fill #DDEBF7 → #FFF2CC",
              "~ format A1: size 16 → 18", "~ column width A: 32 → 40", "~ B3: 30 → 35", "Changelog (sheet added)"],
-     absent=["\n! ", "not adjusted", "did not move"])
+     absent=["placeholders", "not adjusted", "did not move"])
 
 
 def scripted_edit(wb, ws):
     styled_invoice(wb, ws)
     ws.insert_rows(3)  # a script adds a PO line and forgets everything below it
-    ws["A3"], ws["B3"] = "PO number", "{{ invoice.po_number }"
+    ws["A3"], ws["B3"] = "PO number", "{{ po_number }}"
 
 
-case("scenario-careless-script", "A script inserts a row with openpyxl: a brace typo, stale formulas, and a merge/freeze that stayed put are all surfaced.",
+case("scenario-careless-script", "A script inserts a row with openpyxl: stale formulas and a merge/freeze that stayed put are surfaced.",
      book(styled_invoice), book(scripted_edit),
-     expect=["! Sheet!B3: opening {{ without closing }}", "rows inserted: 3", "references were not adjusted"])
+     expect=['+ row 3: A3 "PO number" | B3 "{{ po_number }}"', "rows inserted: 3", "references were not adjusted"])
 
 
 def report(months, note_text, fmt):
     def f(wb, ws):
         ws.title = "Report"
-        ws["A1"] = "{{ report.title }}"
+        ws["A1"] = "{{ title }}"
         ws["A2"] = note_text
         heads = ["Region"] + months + ["Total"]
         L = openpyxl.utils.get_column_letter
         for i, h in enumerate(heads):
             ws.cell(4, i + 1, h).font = Font(bold=True)
-        ws["A5"] = "{% for row in regions %}"
-        ws["A6"] = "{{ row.region }}"
+        ws["A5"] = "Region rows"
+        ws["A6"] = "{{ region }}"
         for i, m in enumerate(months):
-            c = ws.cell(6, i + 2, "{{ row.%s }}" % m.lower())
+            c = ws.cell(6, i + 2, "{{ %s }}" % m.lower())
             c.number_format = fmt
         ws.cell(6, len(months) + 2, f"=SUM(B6:{L(len(months) + 1)}6)").number_format = fmt
-        ws["A7"] = "{% endfor %}"
     return f
 
 
 case("scenario-report-gains-a-month", "A monthly report template gains a column, a new number format and a reworded note.",
      book(report(["Jan", "Feb", "Mar"], "Figures in EUR", "#,##0")), book(report(["Jan", "Feb", "Mar", "Apr"], "Figures in kEUR", "#,##0.0")),
-     expect=["columns inserted: E", "+ {{ row.apr }}  (Report!E6)", '~ A2: "Figures in EUR" → "Figures in kEUR"', "format #,##0 → #,##0.0"],
-     absent=["\n! ", "- {{"])
+     expect=["columns inserted: E", 'E6 "{{ apr }}"', '~ A2: "Figures in EUR" → "Figures in kEUR"', "format #,##0 → #,##0.0"],
+     absent=["placeholders"])
 
 
 # ==========================================================================
@@ -888,14 +861,6 @@ case("regress-colour-scale-changed", "A colour scale's start colour changed.", i
      expect=["~ conditional format D5:D8: colorScale", "#FF0000", "#0000FF"])
 case("regress-formula-with-newline", "A formula wrapped with Alt+Enter stays on one output line.",
      inv(set_("F1", "=1")), inv(set_("F1", '=IF(B5>1,\n"many",\n"one")')), expect=['~ F1: =1 → =IF(B5>1,\\n"many",\\n"one")'])
-case("regress-warning-for-repeated-typo", "The same brace typo already exists in another cell; the new occurrence must still be flagged.",
-     inv(set_("F1", "{{ a }")), inv(chain(set_("F1", "{{ a }"), set_("F2", "{{ a }"))), expect=["! Sheet!F2: opening {{ without closing }}"], absent=["! Sheet!F1"])
-case("regress-whitespace-control-tags", "Jinja whitespace control ({%- -%}, {{- -}}) does not change which tag it is.",
-     inv(chain(set_("F1", "{% endfor %}"), set_("F2", "{{ total }}"))), inv(chain(set_("F1", "{%- endfor -%}"), set_("F2", "{{- total -}}"))),
-     expect=["~ F1:", "~ F2:"], absent=["@@ placeholders @@", "\n! "])
-case("regress-triple-braces", "Three braces are flagged.", inv(), inv(set_("F1", "{{{ total }}}")), expect=["! Sheet!F1: three braces where two are expected"])
-case("regress-placeholder-twice-in-one-cell", "A tag used twice in one cell is listed once.", inv(), inv(set_("F1", "{{ a }} and {{ a }}")),
-     expect=["+ {{ a }}  (Sheet!F1)\n"])
 case("regress-sheet-filter-follows-rename", "--sheet with the new name of a renamed sheet compares it with its old self.",
      inv(add_sheet("Lookup")), inv(add_sheet("Reference", tweak=lambda s: s.__setitem__("B3", 35))), args=["--sheet=Reference"],
      expect=["(renamed from Lookup)", "~ B3: 30 → 35"], absent=["sheet added"])

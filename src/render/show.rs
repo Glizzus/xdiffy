@@ -1,8 +1,7 @@
 //! Single-workbook views: a stable, line-oriented dump (also usable as a git
-//! `textconv` driver) and the template placeholder inventory.
+//! `textconv` driver).
 
 use crate::a1::{cell_name, col_name};
-use crate::diff::placeholders;
 use crate::model::{Sheet, Workbook, cell_literal, dim_str, quote};
 use serde_json::{Value as J, json};
 use std::fmt::Write;
@@ -155,27 +154,4 @@ pub fn json(wb: &Workbook, o: &ShowOptions) -> String {
         })
         .collect();
     serde_json::to_string_pretty(&json!({ "sheets": sheets, "defined_names": wb.defined_names })).unwrap_or_default()
-}
-
-/// Template tag inventory. Returns (output, has_problems).
-pub fn placeholder_report(wb: &Workbook, sheets: &[String], as_json: bool) -> (String, bool) {
-    let (tags, problems) = placeholders(wb, sheets);
-    if as_json {
-        let v = json!({
-            "placeholders": tags.iter().map(|(t, cells)| json!({"tag": t, "cells": cells})).collect::<Vec<_>>(),
-            "problems": problems.iter().map(|(loc, text, p)| json!({"cell": loc, "text": text, "problem": p})).collect::<Vec<_>>(),
-        });
-        return (serde_json::to_string_pretty(&v).unwrap_or_default(), !problems.is_empty());
-    }
-    let mut out = String::new();
-    for (t, cells) in &tags {
-        let _ = writeln!(out, "{t}\t{}", cells.join(", "));
-    }
-    for (loc, text, p) in &problems {
-        let _ = writeln!(out, "! {loc}: {p}: {}", quote(text));
-    }
-    if tags.is_empty() && problems.is_empty() {
-        out.push_str("no template placeholders found\n");
-    }
-    (out, !problems.is_empty())
 }

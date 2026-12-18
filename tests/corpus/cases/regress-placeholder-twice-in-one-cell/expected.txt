@@ -1,9 +1,0 @@
---- old.xlsx
-+++ new.xlsx
-sheet: 1 modified · cells: 1 added · placeholders: +1
-
-@@ placeholders @@
-+ {{ a }}  (Sheet!F1)
-
-@@ sheet: Sheet @@
-+ F1: "{{ a }} and {{ a }}"

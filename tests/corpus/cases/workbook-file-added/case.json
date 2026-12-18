@@ -3,7 +3,7 @@
   "args": [],
   "expect": [
     "@@ sheet: Sheet (sheet added) @@",
-    "+ {{ customer.name }}"
+    "B2 \"{{ customer }}\""
   ],
   "absent": []
 }

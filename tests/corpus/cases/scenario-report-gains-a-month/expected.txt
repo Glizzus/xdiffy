@@ -1,13 +1,10 @@
 --- old.xlsx
 +++ new.xlsx
-sheet: 1 modified · cells: 2 changed, 2 added · columns: +1 · formatting: 4 cells · placeholders: +1
-
-@@ placeholders @@
-+ {{ row.apr }}  (Report!E6)
+sheet: 1 modified · cells: 2 changed, 2 added · columns: +1 · formatting: 4 cells
 
 @@ sheet: Report @@
   columns inserted: E
-+ column E: E4 "Apr" | E6 "{{ row.apr }}"
++ column E: E4 "Apr" | E6 "{{ apr }}"
 ~ A2: "Figures in EUR" → "Figures in kEUR"
 ~ F6 (was E6): =SUM(B6:D6) → =SUM(B6:E6)
 ~ format B6:D6, F6: format #,##0 → #,##0.0

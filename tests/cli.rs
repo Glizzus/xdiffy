@@ -58,7 +58,8 @@ fn formats_and_piped_output_has_no_colour() {
     assert!(stdout(&xdiffy(&[a, b, "--color=always"])).contains('\x1b'));
 
     let json: serde_json::Value = serde_json::from_str(&stdout(&xdiffy(&[a, b, "-f", "json"]))).unwrap();
-    assert_eq!(json["placeholders"]["added"][0]["tag"], "{{ b }}");
+    assert_eq!(json["sheets"][0]["cells"][0]["new"], "\"{{ b }}\"");
+    assert!(json.get("placeholders").is_none());
 
     let md = stdout(&xdiffy(&[a, b, "--format", "markdown", "--label", "templates/x.xlsx"]));
     assert!(md.starts_with("### 📊 Spreadsheet diff: `templates/x.xlsx`"), "{md}");
@@ -80,14 +81,11 @@ fn dev_null_and_git_external_diff_arguments() {
 }
 
 #[test]
-fn show_and_placeholders() {
+fn show() {
     let a = fixture("show_a.xlsx", "{{ customer.name }");
     let a = a.to_str().unwrap();
     let shown = stdout(&xdiffy(&["show", a]));
     assert!(shown.contains("== sheet: Sheet1 (A1:B2) ==") && shown.contains("B2: \"{{ customer.name }\""), "{shown}");
-    let ph = xdiffy(&["placeholders", a, "--exit-code"]);
-    assert_eq!(ph.status.code(), Some(1));
-    assert!(stdout(&ph).contains("! Sheet1!B2"));
     let json: serde_json::Value = serde_json::from_str(&stdout(&xdiffy(&["show", a, "-f", "json"]))).unwrap();
     assert_eq!(json["sheets"][0]["cells"][0]["addr"], "A1");
 }

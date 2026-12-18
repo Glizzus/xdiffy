@@ -2,8 +2,8 @@
   "description": "A typical template revision: renamed placeholder, a new line item, restyled header, wider column, a lookup value and a new sheet.",
   "args": [],
   "expect": [
-    "- {{ customer.name }}",
-    "+ {{ customer.display_name }}  (Sheet!B2, Sheet!A13)",
+    "~ B2: \"{{ customer }}\" → \"{{ client }}\"",
+    "+ A13: \"Thank you, {{ client }}!\"",
     "rows inserted: 7",
     "~ format A4:D4: fill #DDEBF7 → #FFF2CC",
     "~ format A1: size 16 → 18",
@@ -12,7 +12,7 @@
     "Changelog (sheet added)"
   ],
   "absent": [
-    "\n! ",
+    "placeholders",
     "not adjusted",
     "did not move"
   ]

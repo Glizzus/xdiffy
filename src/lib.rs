@@ -9,5 +9,4 @@ pub mod diff;
 pub mod formula;
 pub mod model;
 pub mod render;
-pub mod template;
 pub mod xlsx;

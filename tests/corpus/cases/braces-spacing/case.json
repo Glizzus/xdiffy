@@ -1,0 +1,11 @@
+{
+  "description": "{{customer}} vs {{ customer }} is a text change.",
+  "args": [],
+  "expect": [
+    "~ B2: \"{{customer}}\" → \"{{ customer }}\""
+  ],
+  "absent": [
+    "placeholders",
+    "\n! "
+  ]
+}

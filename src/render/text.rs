@@ -88,23 +88,6 @@ pub fn render(d: &WorkbookDiff, o: &RenderOptions) -> String {
         }
         return out;
     }
-    for w in &d.warnings {
-        let _ = writeln!(out, "{}", pen.paint("1;33", &format!("! {w}")));
-    }
-
-    if !d.placeholders.added.is_empty() || !d.placeholders.removed.is_empty() {
-        let _ = writeln!(out, "\n{}", pen.paint("1;36", "@@ placeholders @@"));
-        for (kind, list) in [(Kind::Removed, &d.placeholders.removed), (Kind::Added, &d.placeholders.added)] {
-            for p in list {
-                let mut cells = p.cells.iter().take(6).cloned().collect::<Vec<_>>().join(", ");
-                if p.cells.len() > 6 {
-                    let _ = write!(cells, ", … ({} total)", p.cells.len());
-                }
-                let _ = writeln!(out, "{}", pen.kind(kind, &format!("{} {}  ({cells})", marker(kind), p.tag)));
-            }
-        }
-    }
-
     if !d.workbook.is_empty() {
         let _ = writeln!(out, "\n{}", pen.paint("1;36", "@@ workbook @@"));
         for c in &d.workbook {

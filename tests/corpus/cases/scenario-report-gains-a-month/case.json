@@ -3,12 +3,11 @@
   "args": [],
   "expect": [
     "columns inserted: E",
-    "+ {{ row.apr }}  (Report!E6)",
+    "E6 \"{{ apr }}\"",
     "~ A2: \"Figures in EUR\" → \"Figures in kEUR\"",
     "format #,##0 → #,##0.0"
   ],
   "absent": [
-    "\n! ",
-    "- {{"
+    "placeholders"
   ]
 }

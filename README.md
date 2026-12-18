@@ -1,7 +1,7 @@
 # xdiffy
 
 A semantic, text-first diff for `.xlsx` workbooks — built for reviewing Excel
-**templates** (`{{ value }}`-style) and their formatting.
+**templates**: their values, styles and formatting.
 
 It sits between two bad options: XML surgery on the zipped parts, and opening
 two Excel windows side by side. xdiffy compares what a person *sees* — cell
@@ -12,33 +12,22 @@ makes raw `.xlsx` diffs useless.
 $ xdiffy old.xlsx new.xlsx
 --- old.xlsx
 +++ new.xlsx
-sheets: 2 modified, 1 added · cells: 7 changed, 3 added · rows: +1 · formatting: 4 cells · layout: 4 changes · placeholders: +2 -1
-! Invoice!B4: opening {{ without closing }}: "{{ invoice.po_number }"
+sheets: 2 modified, 1 added · cells: 2 changed, 6 added · rows: +1 · formatting: 5 cells · layout: 1 change
 
-@@ placeholders @@
-- {{ customer.name }}  (Invoice!B2)
-+ {{ customer.display_name }}  (Invoice!B2, Invoice!A15)
-+ {{ tax_rate }}  (Invoice!D12)
-
-@@ sheet: Invoice @@
-  rows inserted: 4
-+ row 4: A4 "PO number" | B4 "{{ invoice.po_number }"
-~ B2: "{{ customer.name }}" → "{{ customer.display_name }}"
-~ D8 (was D7): =B7*C7  (text unchanged, but its references were not adjusted for the shifted rows/columns)
-~ D12 (was D11): =D10*0.2 → =D11*{{ tax_rate }}
-~ A15 (was A14):
-    - "Thank you for your business!"
-    + "Thank you for your business, {{ customer.display_name }}!"
-~ format A6:D6: fill #DDEBF7 → #FFF2CC
-+ freeze panes: A7
+@@ sheet: Sheet @@
+  rows inserted: 7
++ row 7: A7 "Sprocket" | B7 4 | C7 1.5 | D7 =B7*C7
+~ B2: "{{ customer }}" → "{{ client }}"
++ A13: "Thank you, {{ client }}!"
+~ format A1: size 16 → 18
+~ format A4:D4: fill #DDEBF7 → #FFF2CC
 ~ column width A: 32 → 40
-~ validation B4: list "Net 15,Net 30"  (did not move with the shifted rows/columns; the cells it covered are now at B5)
 
 @@ sheet: Lookup @@
 ~ B3: 30 → 35
 
-@@ sheet: Notes (sheet added) @@
-+ row 1: A1 "internal"
+@@ sheet: Changelog (sheet added) @@
++ row 1: A1 "v2: sprocket line, new header colour"
 ```
 
 ## What it understands
@@ -46,7 +35,7 @@ sheets: 2 modified, 1 added · cells: 7 changed, 3 added · rows: +1 · formatti
 | Area | Details |
 |---|---|
 | **Content** | Text, numbers, booleans, errors, dates (shown as ISO dates), formulas (shared formulas expanded). Text is quoted, so `"42"` and `42` are distinguishable. |
-| **Templates** | `{{ value }}` and `{% tag %}` inventory: which placeholders appeared or disappeared, and where. New brace mistakes (`{{ name }`, stray `}}`, empty `{{ }}`) are flagged as warnings. |
+| **Template markers** | `{{ value }}` is ordinary cell text: a changed marker shows up as the cell change it is. xdiffy keeps no inventory of markers and does not lint them. |
 | **Inserted / deleted rows & columns** | Rows and columns are aligned before comparing, so inserting a row is *one* insertion, not a cascade. Formulas (including ones on *other* sheets), merges, validations, conditional formats and named ranges that correctly shifted are not reported; ones that **failed** to shift (a classic bug when editing with scripts) are called out. |
 | **Formatting** | Font, size, bold/italic/underline/strike, colours (theme colours and tints resolved to `#RRGGBB`), fill, borders, number format, alignment, wrap, protection. Identical changes are grouped into ranges (`A4:D4`). |
 | **Layout** | Column widths, row heights, hidden rows/columns, merges, freeze panes, conditional formats, data validations, hyperlinks, comments, tables, autofilter, tab colour, sheet visibility/protection, page orientation/paper/scale. |
@@ -66,7 +55,6 @@ No runtime dependencies. Builds on Linux, macOS and Windows.
 ```text
 xdiffy [diff] [OPTIONS] <OLD> <NEW>     Compare two workbooks
 xdiffy show [OPTIONS] <FILE>            Dump one workbook as stable text
-xdiffy placeholders [OPTIONS] <FILE>    List {{ template }} tags and brace problems
 ```
 
 `<OLD>`/`<NEW>` can be a path, a git object such as `HEAD~1:templates/invoice.xlsx`,
@@ -117,12 +105,11 @@ to fit GitHub's comment limit). A ready-to-copy workflow lives in
   nothing else* (stale formulas and unmoved merges after a row insert show up
   immediately).
 - `xdiffy -f json …` — the same diff as structured data.
-- `xdiffy placeholders file.xlsx --exit-code` — lint template tags.
 
 ## Reading the text output
 
 ```text
-+ added    - removed    ~ modified    ! template warning
++ added    - removed    ~ modified
 ~ B6 (was B5): …       cell content changed; the cell also moved from B5 to B6
 + row 14: A14 "x" | …  a whole inserted row (or `column C`), with its content
 ~ format A1:D1: …      formatting change applied to a range
@@ -143,7 +130,6 @@ Values are literals: `"text"`, `42`, `TRUE`, `#N/A`, `2024-01-31`, `=SUM(A1:A9)`
 | `src/model.rs` | What a person sees: cells, resolved styles, layout |
 | `src/align.rs` | Myers diff + similarity pairing for row/column alignment |
 | `src/formula.rs` | Reference scanner: shared-formula expansion, shift-aware formula comparison |
-| `src/template.rs` | `{{ }}` / `{% %}` scanner and lint |
 | `src/diff.rs` | The diff engine and its serialisable result types |
 | `src/render/` | Frontends. Each consumes the same `WorkbookDiff`; adding one (HTML, SARIF, …) touches nothing else |
 
@@ -171,7 +157,7 @@ cargo clippy --all-targets
 cargo fmt
 ```
 
-The bulk of the testing is a corpus of 163 workbook pairs in
+The bulk of the testing is a corpus of 150 workbook pairs in
 [`tests/corpus`](tests/corpus/README.md): each has a stated intent, a golden
 diff, and is checked against a set of invariants. Add a case there whenever
 you find a workbook xdiffy gets wrong.

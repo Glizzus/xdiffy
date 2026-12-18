@@ -1,0 +1,7 @@
+--- old.xlsx
++++ new.xlsx
+sheet: 1 modified · cells: 1 added, 1 removed
+
+@@ sheet: Sheet @@
+- B2: "{{ customer }}"
++ C2: "{{ customer }}"

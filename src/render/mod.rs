@@ -77,7 +77,6 @@ pub fn summary_line(s: &Summary) -> String {
     if s.workbook_changes > 0 {
         parts.push(format!("workbook: {}", plural(s.workbook_changes, "change")));
     }
-    pm("placeholders", s.placeholders_added, s.placeholders_removed, &mut parts);
     if parts.is_empty() { "no differences".into() } else { parts.join(" · ") }
 }
 

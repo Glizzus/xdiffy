@@ -1,0 +1,11 @@
+{
+  "description": "A marker inside a sentence.",
+  "args": [],
+  "expect": [
+    "~ F1: \"Dear {{ customer }},\" → \"Hello {{ customer }},\""
+  ],
+  "absent": [
+    "placeholders",
+    "\n! "
+  ]
+}

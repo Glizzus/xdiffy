@@ -1,0 +1,11 @@
+{
+  "description": "A dropped closing brace is just different text; xdiffy does not lint markers.",
+  "args": [],
+  "expect": [
+    "~ B2: \"{{ customer }}\" → \"{{ customer }\""
+  ],
+  "absent": [
+    "placeholders",
+    "\n! "
+  ]
+}

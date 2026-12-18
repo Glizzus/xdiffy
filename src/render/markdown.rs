@@ -98,21 +98,6 @@ fn render_once(d: &WorkbookDiff, o: &RenderOptions, max_changes: usize) -> Strin
     if o.stat {
         return out;
     }
-    for w in &d.warnings {
-        let _ = writeln!(out, "\n> ⚠️ **Template warning** — {}", esc(w));
-    }
-    if !d.placeholders.added.is_empty() || !d.placeholders.removed.is_empty() {
-        let _ = writeln!(out, "\n**Placeholders**\n");
-        for (kind, list) in [(Kind::Removed, &d.placeholders.removed), (Kind::Added, &d.placeholders.added)] {
-            for p in list {
-                let mut cells = p.cells.iter().take(6).cloned().collect::<Vec<_>>().join(", ");
-                if p.cells.len() > 6 {
-                    let _ = write!(cells, ", … ({} total)", p.cells.len());
-                }
-                let _ = writeln!(out, "- {} {} — {}", icon(kind), code(&p.tag), esc(&cells));
-            }
-        }
-    }
     if !d.workbook.is_empty() {
         let _ = writeln!(out, "\n**Workbook**\n");
         for c in &d.workbook {

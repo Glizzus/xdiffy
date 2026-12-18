@@ -1,0 +1,12 @@
+{
+  "description": "A marker moved to the neighbouring cell.",
+  "args": [],
+  "expect": [
+    "- B2:",
+    "+ C2:"
+  ],
+  "absent": [
+    "placeholders",
+    "\n! "
+  ]
+}

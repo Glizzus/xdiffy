@@ -1,9 +1,0 @@
-{
-  "description": "A filter added inside the braces is a different tag.",
-  "args": [],
-  "expect": [
-    "- {{ total }}",
-    "+ {{ total | currency }}"
-  ],
-  "absent": []
-}

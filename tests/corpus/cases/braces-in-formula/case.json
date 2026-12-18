@@ -1,0 +1,11 @@
+{
+  "description": "A marker embedded in a formula string.",
+  "args": [],
+  "expect": [
+    "+ F1: =\"Total: \"&\"{{ total }}\""
+  ],
+  "absent": [
+    "placeholders",
+    "\n! "
+  ]
+}
