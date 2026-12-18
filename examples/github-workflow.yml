@@ -1,6 +1,7 @@
 # Copy to .github/workflows/spreadsheet-diff.yml in a repository that tracks
-# .xlsx files. On every pull request that touches a workbook it posts (and
-# keeps updating) one comment with a readable diff of each changed file.
+# .xlsx files. On every pull request that touches a workbook it attaches a
+# readable diff to each changed workbook in the "Files changed" tab (and keeps
+# it updated), since GitHub itself only shows "Binary file not shown".
 name: Spreadsheet diff
 on:
   pull_request:
@@ -26,7 +27,7 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          : > comment.md
+          out="$RUNNER_TEMP/xdiffy"; mkdir -p "$out"; n=0
           git diff --name-status --no-renames -z "$BASE" HEAD -- '*.xlsx' '*.xlsm' '*.xltx' |
           while IFS= read -r -d '' status && IFS= read -r -d '' path; do
             case "$status" in
@@ -34,19 +35,34 @@ jobs:
               D) old="$BASE:$path"; new=/dev/null ;;
               *) old="$BASE:$path"; new="$path" ;;
             esac
+            n=$((n + 1))
+            printf '%s' "$path" > "$out/$n.path"
+            # The first line is a hidden marker used to find this comment again.
             # xdiffy reads "REV:path" straight from git; no temp files needed.
-            xdiffy --format markdown --label "$path" "$old" "$new" >> comment.md
-            echo >> comment.md
+            {
+              printf '<!-- xdiffy: %s -->\n' "$path"
+              xdiffy --format markdown --label "$path" "$old" "$new"
+            } > "$out/$n.md"
           done
-          # GitHub rejects comments over 65536 characters.
-          if [ "$(wc -c < comment.md)" -gt 64000 ]; then
-            head -c 64000 comment.md > cut.md
-            printf '\n\n_… truncated. Run `xdiffy` locally for the full diff._\n' >> cut.md
-            mv cut.md comment.md
-          fi
 
-      - name: Comment on the pull request
-        if: hashFiles('comment.md') != ''
+      # One comment per workbook, attached to the file itself. A later push
+      # edits the existing comment instead of adding another.
+      - name: Comment on each changed workbook
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh pr comment "${{ github.event.pull_request.number }}" --body-file comment.md --edit-last --create-if-none
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          for body in "$RUNNER_TEMP"/xdiffy/*.md; do
+            [ -e "$body" ] || continue
+            path=$(cat "${body%.md}.path")
+            id=$(MARKER="<!-- xdiffy: $path -->" gh api "repos/$REPO/pulls/$PR/comments" --paginate \
+                   --jq '.[] | select(.body | startswith(env.MARKER)) | .id' | head -n 1)
+            if [ -n "$id" ]; then
+              gh api -X PATCH "repos/$REPO/pulls/comments/$id" -F body=@"$body" --silent
+            else
+              gh api -X POST "repos/$REPO/pulls/$PR/comments" -F body=@"$body" \
+                -f commit_id="$HEAD_SHA" -f path="$path" -f subject_type=file --silent
+            fi
+          done
