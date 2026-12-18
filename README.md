@@ -96,7 +96,9 @@ GIT_EXTERNAL_DIFF=xdiffy git diff --ext-diff
 
 `--format markdown` renders a PR comment (collapsible section per sheet, sized
 to fit GitHub's comment limit). A ready-to-copy workflow lives in
-[`examples/github-workflow.yml`](examples/github-workflow.yml).
+[`examples/github-workflow.yml`](examples/github-workflow.yml): it attaches
+the diff to each changed workbook in the "Files changed" tab, where GitHub
+otherwise shows only "Binary file not shown", and updates it on every push.
 
 ### For AI agents: a fast edit–check loop
 
