@@ -16,9 +16,9 @@ jobs:
         with:
           fetch-depth: 0 # the base commit is needed to read the old workbooks
 
-      # Replace OWNER with wherever you host xdiffy (or download a prebuilt binary).
+      # Builds from source (about a minute). Add `--tag vX.Y.Z` to pin a release.
       - name: Install xdiffy
-        run: cargo install --locked --git https://github.com/OWNER/xdiffy
+        run: cargo install --locked --git https://github.com/Glizzus/xdiffy
 
       - name: Diff changed workbooks
         env:

@@ -45,6 +45,7 @@ sheets: 2 modified, 1 added · cells: 2 changed, 6 added · rows: +1 · formatti
 ## Install
 
 ```sh
+cargo install --locked --git https://github.com/Glizzus/xdiffy
 cargo install --path .        # from a checkout; produces a single static-ish ~1 MB binary
 ```
 
