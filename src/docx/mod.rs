@@ -8,11 +8,12 @@ pub use crate::ooxml::Error;
 use crate::ooxml::dom::{self, Node};
 use crate::ooxml::{PartCache, Rel, parse_rels, read_part, rels_path, resolve};
 use body::Walker;
-use sha2::{Digest, Sha256};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 pub use styles::DEFAULTS;
-use styles::{Numbering, RPr, Styles, Theme};
+use styles::{Numbering, Styles, Theme, toggle};
 
 /// One part being read: where it is, and what its relationship ids mean.
 pub(crate) struct Part {
@@ -21,17 +22,22 @@ pub(crate) struct Part {
 }
 
 /// A paragraph style as paragraphs use it: defaults and the whole chain folded in.
+#[derive(Default)]
 pub(crate) struct ParaStyle {
     id: Option<String>,
+    /// The table style it is worked out inside, `None` outside tables.
+    table: Option<String>,
     name: String,
     chars: CharFmt,
     para: ParaFmt,
     num_id: Option<u32>,
     level: Option<u8>,
+    /// Character style -> formatting of a run of it in such a paragraph, before direct properties.
+    runs: RefCell<HashMap<String, RunBase>>,
 }
 
 /// Headers and footers a section refers to, and its page setup.
-#[derive(Clone, Default)]
+#[derive(Default)]
 struct Section {
     /// (`header`/`footer`, `default`/`first`/`even`, part path)
     refs: Vec<(&'static str, String, String)>,
@@ -55,7 +61,7 @@ pub(crate) struct Parsed {
 /// Something parsed, and the addresses (see `Parsed`) that say what from.
 type Slot<T> = Option<((usize, usize), T)>;
 
-type StyleTable = Arc<std::collections::BTreeMap<String, StyleDef>>;
+type StyleTable = Arc<BTreeMap<String, StyleDef>>;
 
 /// What a table of used styles is a function of: the styles (by address), which of them are
 /// used, and whether text in the default paragraph style was seen.
@@ -229,15 +235,18 @@ const KNOWN: &[&str] = &[
     "wp:wrapTopAndBottom",
 ];
 
-/// Elements of the styles and theme parts that are large and never read.
-const STYLES_SKIP: &[&str] = &["w:latentStyles"];
-const THEME_SKIP: &[&str] = &["a:clrScheme", "a:fmtScheme", "a:objectDefaults", "a:extraClrSchemeLst", "a:custClrLst", "a:extLst"];
-
 /// Together the two files of a pair must be at least this large for a second thread to pay off.
 const PARALLEL_PAIR_BYTES: usize = 96 * 1024;
 
 /// Stands for "no style" where styles are looked up by id: no attribute value can hold it.
 const NO_STYLE: &str = "\0";
+
+/// The stories of notes: the part each is in, and the element that holds one note.
+const NOTES: [(&str, &str); 3] = [("footnotes", "w:footnote"), ("endnotes", "w:endnote"), ("comments", "w:comment")];
+/// Where each is in `NOTES` and in `Shared::refs`.
+const FOOTNOTES: usize = 0;
+const ENDNOTES: usize = 1;
+const COMMENTS: usize = 2;
 
 /// Resolved formatting, and the name of the character style it came through.
 type RunBase = (Arc<CharFmt>, Option<Arc<str>>);
@@ -250,15 +259,13 @@ pub(crate) struct Shared<'p> {
     theme: Theme,
     tracked: Tracked,
     formats: HashSet<Arc<CharFmt>>,
-    para_styles: HashMap<String, HashMap<String, Arc<ParaStyle>>>,
-    /// (paragraph style, character style) -> formatting before direct properties.
-    run_bases: HashMap<usize, HashMap<String, RunBase>>,
-    images: HashMap<String, Option<(String, u64)>>,
+    /// Paragraph style -> what it works out to inside each table style it was met in.
+    para_styles: HashMap<String, Vec<Rc<ParaStyle>>>,
+    /// Embedded file -> its SHA-256 and size.
+    images: HashMap<String, (String, u64)>,
     used_styles: BTreeSet<String>,
-    /// Note and comment ids in the order the body refers to them.
-    footnotes: Vec<String>,
-    endnotes: Vec<String>,
-    comments: Vec<String>,
+    /// Ids of footnotes, endnotes and comments in the order the body refers to them.
+    refs: [Vec<String>; 3],
     /// Comment id -> the text it is attached to.
     anchors: HashMap<String, String>,
     sections: Vec<Section>,
@@ -268,7 +275,7 @@ fn cm(twips: f64) -> String {
     format!("{:.2}", twips / 566.929)
 }
 
-impl<'p> Shared<'p> {
+impl Shared<'_> {
     fn intern(&mut self, f: CharFmt) -> Arc<CharFmt> {
         if let Some(known) = self.formats.get(&f) {
             return known.clone();
@@ -278,13 +285,8 @@ impl<'p> Shared<'p> {
         f
     }
 
-    /// Style of a table that names none.
-    fn default_table(&self) -> Option<String> {
-        self.styles.default_table.clone()
-    }
-
     /// The paragraph style `id` as it works out inside a table of style `table` (`None` outside tables).
-    fn para_style(&mut self, id: Option<&str>, table: Option<&str>) -> Arc<ParaStyle> {
+    fn para_style(&mut self, id: Option<&str>, table: Option<&str>) -> Rc<ParaStyle> {
         // An unknown or missing style means the default paragraph style.
         let styles = self.styles.clone();
         let id = id.filter(|i| styles.is_paragraph(i)).or(styles.default_paragraph.as_deref());
@@ -292,87 +294,65 @@ impl<'p> Shared<'p> {
         // conditional parts (first row, banding) are not read.
         let table = table.filter(|t| styles.has(t));
         // Looked up for every paragraph: by text, so that nothing is allocated to ask.
-        let key = (id.unwrap_or(NO_STYLE), table.unwrap_or(NO_STYLE));
-        if let Some(known) = self.para_styles.get(key.0).and_then(|m| m.get(key.1)) {
+        let met = self.para_styles.get(id.unwrap_or(NO_STYLE));
+        if let Some(known) = met.and_then(|met| met.iter().find(|s| s.table.as_deref() == table)) {
             return known.clone();
         }
-        let (id, table) = (id.map(str::to_string), table.map(str::to_string));
-        let (mut chars, mut para) = self.styles.defaults();
-        if let Some(t) = table.as_deref().and_then(|t| self.styles.resolve(t)) {
-            t.rpr.apply(&mut chars, false);
-            t.ppr.apply(&mut para);
+        let (chars, para) = styles.defaults();
+        let mut style = ParaStyle { id: id.map(str::to_string), table: table.map(str::to_string), chars, para, ..Default::default() };
+        if let Some(t) = table.and_then(|t| styles.resolve(t)) {
+            t.apply(&self.theme, &mut style.chars, Some(&mut style.para), false);
         }
-        let mut style = ParaStyle {
-            id: id.clone(),
-            name: String::new(),
-            chars: CharFmt::default(),
-            para: ParaFmt::default(),
-            num_id: None,
-            level: None,
-        };
-        if let Some(r) = id.as_deref().and_then(|i| self.styles.resolve(i)) {
-            r.rpr.apply(&mut chars, false);
-            r.ppr.apply(&mut para);
-            (style.name, style.num_id, style.level) = (r.name.clone(), r.ppr.num_id, r.ppr.level);
-            self.used_styles.insert(id.clone().unwrap_or_default());
+        if let Some((id, r)) = id.and_then(|i| Some((i, styles.resolve(i)?))) {
+            r.apply(&self.theme, &mut style.chars, Some(&mut style.para), false);
+            (style.name, style.num_id, style.level) = (r.name.clone(), r.num_id, r.level);
+            self.used_styles.insert(id.to_string());
         }
-        (style.chars, style.para) = (chars, para);
-        let style = Arc::new(style);
-        self.para_styles.entry(key.0.to_string()).or_default().insert(key.1.to_string(), style.clone());
+        let style = Rc::new(style);
+        self.para_styles.entry(id.unwrap_or(NO_STYLE).to_string()).or_default().push(style.clone());
         style
     }
 
-    /// Effective formatting of a run, and the character style it names.
-    fn run_fmt(&mut self, ps: &ParaStyle, rpr: Option<Node>, link: Option<&str>) -> (Arc<CharFmt>, Option<Arc<str>>) {
-        let direct = rpr.map(|n| RPr::parse(n, &self.theme)).unwrap_or_default();
-        // Paragraph styles stay where they are for as long as the document is read: the address stands for one.
-        let key = (ps as *const ParaStyle as usize, direct.style.as_deref().unwrap_or(NO_STYLE));
-        let base = match self.run_bases.get(&key.0).and_then(|m| m.get(key.1)) {
-            Some(b) => b.clone(),
-            None => {
-                let mut f = ps.chars.clone();
-                let mut name = None;
-                if let Some(r) = direct.style.as_deref().and_then(|s| self.styles.resolve(s)) {
-                    r.rpr.apply(&mut f, true);
-                    name = Some(Arc::from(r.name.to_lowercase().as_str()));
-                    self.used_styles.insert(direct.style.clone().unwrap_or_default());
-                }
-                let b = (self.intern(f), name);
-                self.run_bases.entry(key.0).or_default().insert(key.1.to_string(), b.clone());
-                b
+    /// Effective formatting of a run with properties `rpr` in a paragraph of style `ps`, and the character style it names.
+    fn run_fmt(&mut self, ps: &ParaStyle, rpr: Option<Node>, link: Option<&str>) -> RunBase {
+        let style = rpr.and_then(|n| n.val("w:rStyle"));
+        let known = ps.runs.borrow().get(style.unwrap_or(NO_STYLE)).cloned();
+        let base = known.unwrap_or_else(|| {
+            let mut f = ps.chars.clone();
+            let mut name = None;
+            if let Some((id, r)) = style.and_then(|s| Some((s, self.styles.resolve(s)?))) {
+                r.apply(&self.theme, &mut f, None, true);
+                name = Some(Arc::from(r.name.to_lowercase()));
+                self.used_styles.insert(id.to_string());
             }
-        };
-        if direct.only_style() && link.is_none() {
+            let base = (self.intern(f), name);
+            ps.runs.borrow_mut().insert(style.unwrap_or(NO_STYLE).to_string(), base.clone());
+            base
+        });
+        // A run that states nothing itself, bar its character style, and links nowhere is formatted as that.
+        let direct = rpr.filter(|n| n.children().any(|c| c.name() != "w:rStyle"));
+        if direct.is_none() && link.is_none() {
             return base;
         }
         let mut f = (*base.0).clone();
-        direct.apply(&mut f, false);
+        if let Some(rpr) = direct {
+            styles::chars(rpr, &self.theme, &mut f);
+        }
         f.link = link.unwrap_or("").to_string();
         (self.intern(f), base.1)
     }
 
-    /// SHA-256 and size of an embedded file.
-    fn image_file(&mut self, path: &str) -> Option<(String, u64)> {
-        if let Some(known) = self.images.get(path) {
-            return known.clone();
-        }
-        let info = read_part(&mut self.pkg, path).map(|data| {
-            let hex: String = Sha256::digest(&data[..]).iter().map(|b| format!("{b:02x}")).collect();
-            (hex, data.len() as u64)
-        });
-        self.images.insert(path.to_string(), info.clone());
-        info
-    }
-
-    fn saw_comment(&mut self, id: &str) {
-        if !self.comments.iter().any(|c| c == id) {
-            self.comments.push(id.to_string());
+    /// Note that the body refers to the footnote, endnote or comment (`kind`) called `id`.
+    fn refer(&mut self, kind: usize, id: &str) {
+        if !self.refs[kind].iter().any(|seen| seen == id) {
+            self.refs[kind].push(id.to_string());
         }
     }
 
     fn section(&mut self, sect: Node, part: &Part) {
         let mut s = Section::default();
         for c in sect.children() {
+            let length = |a: &str| styles::twips(c, a).unwrap_or(0) as f64;
             match c.name() {
                 "w:headerReference" | "w:footerReference" => {
                     let target = c.attr("r:id").and_then(|id| part.rels.iter().find(|r| r.id == id));
@@ -381,18 +361,14 @@ impl<'p> Shared<'p> {
                         s.refs.push((what, c.attr("w:type").unwrap_or("default").to_string(), resolve(&part.path, &t.target)));
                     }
                 }
-                "w:titlePg" => s.title_page = !matches!(c.attr("w:val"), Some("0" | "false" | "off")),
+                "w:titlePg" => s.title_page = toggle(c),
                 "w:pgSz" => {
-                    let n = |a: &str| styles::twips(c, a).unwrap_or(0) as f64;
-                    let (w, h) = (n("w:w"), n("w:h"));
+                    let (w, h) = (length("w:w"), length("w:h"));
                     s.page.push(("page size", format!("{}×{} cm {}", cm(w), cm(h), if w > h { "landscape" } else { "portrait" })));
                 }
                 "w:pgMar" => {
-                    let n = |a: &str| cm(styles::twips(c, a).unwrap_or(0) as f64);
-                    s.page.push((
-                        "margins",
-                        format!("top {} right {} bottom {} left {} cm", n("w:top"), n("w:right"), n("w:bottom"), n("w:left")),
-                    ));
+                    let [top, right, bottom, left] = ["w:top", "w:right", "w:bottom", "w:left"].map(|a| cm(length(a)));
+                    s.page.push(("margins", format!("top {top} right {right} bottom {bottom} left {left} cm")));
                 }
                 "w:sectPrChange" => self.tracked.formatting += 1,
                 _ => {}
@@ -401,88 +377,76 @@ impl<'p> Shared<'p> {
         self.sections.push(s);
     }
 
-    /// Open a part named by a relationship of `owner`, as an element tree.
-    fn part(&mut self, path: &str) -> Result<Option<(Part, dom::Tree)>, Error> {
-        let Some(xml) = read_part(&mut self.pkg, path) else { return Ok(None) };
-        let root = dom::parse_with(&xml, dom::Filter { skip: &[], known: Some(KNOWN) }).map_err(|e| format!("{path}: {e}"))?;
-        let rels = read_part(&mut self.pkg, &rels_path(path)).map(|x| parse_rels(&x)).unwrap_or_default();
-        Ok(Some((Part { path: path.to_string(), rels }, root)))
-    }
-
-    /// A part parsed into something both documents of a pair can use: taken from
-    /// the pair's cache when the other document had the same bytes under `also`.
-    fn shared<T: Clone>(
-        &mut self,
-        path: &str,
-        also: usize,
-        slot: fn(&mut Parsed) -> &mut Slot<T>,
-        build: impl FnOnce(&Arc<Vec<u8>>, &Self) -> Result<T, String>,
-    ) -> Result<Option<(usize, T)>, Error> {
-        let Some(xml) = read_part(&mut self.pkg, path) else { return Ok(None) };
-        let key = (Arc::as_ptr(&xml) as usize, also);
-        if let Some(cache) = self.pkg.cache
-            && let Ok(mut c) = cache.lock()
-            && let Some((known, value)) = slot(&mut c.extra)
-            && *known == key
-        {
-            return Ok(Some((key.0, value.clone())));
-        }
-        let value = build(&xml, self).map_err(|e| format!("{path}: {e}"))?;
-        if let Some(cache) = self.pkg.cache
-            && let Ok(mut c) = cache.lock()
-        {
-            *slot(&mut c.extra) = Some((key, value.clone()));
-        }
-        Ok(Some((key.0, value)))
-    }
-
     /// The styles the document uses and the ones those are based on, resolved.
     fn style_table(&self) -> StyleTable {
-        let normal = self.para_styles.get(self.styles.default_paragraph.as_deref().unwrap_or(NO_STYLE)).and_then(|m| m.get(NO_STYLE));
+        let normal = self.para_styles.get(self.styles.default_paragraph.as_deref().unwrap_or(NO_STYLE));
+        let normal = normal.and_then(|met| met.iter().find(|s| s.table.is_none()));
         // Two versions of a document mostly use the same styles from the same styles part: one table for both.
         let key: TableKey = (Arc::as_ptr(&self.styles) as usize, self.used_styles.clone(), normal.is_some());
-        if let Some(cache) = self.pkg.cache
-            && let Ok(c) = cache.lock()
-            && let Some((known, table)) = &c.extra.style_table
+        let mut cache = self.pkg.cache.and_then(|c| c.lock().ok());
+        let mut unshared = None;
+        let slot = cache.as_mut().map_or(&mut unshared, |c| &mut c.extra.style_table);
+        if let Some((known, table)) = &*slot
             && *known == key
         {
             return table.clone();
         }
-        let mut out = std::collections::BTreeMap::new();
         let (chars, para) = self.styles.defaults();
-        let normal = normal.map(|s| s.chars.clone()).unwrap_or_else(|| chars.clone());
-        out.insert(
-            DEFAULTS.to_string(),
-            StyleDef { name: DEFAULTS.to_string(), paragraph: true, parent: None, chars: Arc::new(chars.clone()), para: para.clone() },
-        );
+        let normal = normal.map_or_else(|| chars.clone(), |s| s.chars.clone());
+        let defaults =
+            StyleDef { name: DEFAULTS.to_string(), paragraph: true, parent: None, chars: Arc::new(chars.clone()), para: para.clone() };
+        let mut out = BTreeMap::from([(DEFAULTS.to_string(), defaults)]);
         let mut todo: Vec<String> = self.used_styles.iter().cloned().collect();
-        let mut seen: HashSet<String> = HashSet::new();
+        let mut seen = BTreeSet::new();
         while let Some(id) = todo.pop() {
-            if !seen.insert(id.clone()) {
-                continue;
-            }
-            let Some(r) = self.styles.resolve(&id) else { continue };
+            let Some(r) = self.styles.resolve(&id).filter(|_| seen.insert(id.clone())) else { continue };
             let paragraph = self.styles.is_paragraph(&id);
             let (mut c, mut p) = if paragraph { (chars.clone(), para.clone()) } else { (normal.clone(), ParaFmt::default()) };
-            r.rpr.apply(&mut c, !paragraph);
-            if paragraph {
-                r.ppr.apply(&mut p);
-                if p.outline.is_none() {
-                    p.outline = styles::heading_level(&r.name);
-                }
+            r.apply(&self.theme, &mut c, paragraph.then_some(&mut p), !paragraph);
+            if paragraph && p.outline.is_none() {
+                p.outline = styles::heading_level(&r.name);
             }
-            todo.extend(self.styles.parent_id(&id));
+            todo.extend(r.based_on.clone());
             let parent = r.parent.as_ref().map(|n| n.to_lowercase());
             out.insert(r.name.to_lowercase(), StyleDef { name: r.name.clone(), paragraph, parent, chars: Arc::new(c), para: p });
         }
         let out = Arc::new(out);
-        if let Some(cache) = self.pkg.cache
-            && let Ok(mut c) = cache.lock()
-        {
-            c.extra.style_table = Some((key, out.clone()));
-        }
+        *slot = Some((key, out.clone()));
         out
     }
+}
+
+/// Open the part at `path` as an element tree, with what its relationship ids mean. `None` when the file has no such part.
+fn open(pkg: &mut Pkg, path: &str) -> Result<Option<(Part, dom::Tree)>, Error> {
+    let Some(xml) = read_part(pkg, path) else { return Ok(None) };
+    let root = dom::parse_with(&xml, dom::Filter { skip: &[], known: Some(KNOWN) }).map_err(|e| format!("{path}: {e}"))?;
+    let rels = read_part(pkg, &rels_path(path)).map(|x| parse_rels(&x)).unwrap_or_default();
+    Ok(Some((Part { path: path.to_string(), rels }, root)))
+}
+
+/// The part at `path` parsed into something both documents of a pair can use, and the address
+/// that stands for it: taken from the pair's cache (`slot`) when the other document had the same
+/// bytes under `also`. A file without the part gets the default, known by no address.
+fn shared<T: Clone + Default>(
+    pkg: &mut Pkg,
+    path: &str,
+    also: usize,
+    slot: fn(&mut Parsed) -> &mut Slot<T>,
+    build: impl FnOnce(&Arc<Vec<u8>>) -> Result<T, String>,
+) -> Result<(usize, T), Error> {
+    let Some(xml) = read_part(pkg, path) else { return Ok((0, T::default())) };
+    let key = (Arc::as_ptr(&xml) as usize, also);
+    let mut cache = pkg.cache.and_then(|c| c.lock().ok());
+    let mut unshared = None;
+    let slot = cache.as_mut().map_or(&mut unshared, |c| slot(&mut c.extra));
+    if let Some((known, value)) = &*slot
+        && *known == key
+    {
+        return Ok((key.0, value.clone()));
+    }
+    let value = build(&xml).map_err(|e| format!("{path}: {e}"))?;
+    *slot = Some((key, value.clone()));
+    Ok((key.0, value))
 }
 
 fn is_blank(blocks: &[Block]) -> bool {
@@ -517,173 +481,135 @@ fn read_with<'a>(bytes: &'a [u8], cache: Option<&'a Mutex<PartCache<'a, Parsed>>
         return Ok(Document::default());
     }
     let mut pkg: Pkg = Pkg::open(bytes, cache).map_err(|e| format!("not a valid docx (zip) file: {e}"))?;
-    let main = read_part(&mut pkg, "_rels/.rels")
+    let main = read_part(&pkg, "_rels/.rels")
         .map(|x| parse_rels(&x))
         .and_then(|rels| rels.into_iter().find(|r| r.kind == "officeDocument"))
         .map(|r| resolve("", &r.target))
         .unwrap_or_else(|| "word/document.xml".to_string());
+    let (part, tree) = open(&mut pkg, &main)?.ok_or("missing document part (is this a .docx file?)")?;
+    let Some(content) = tree.root().child("w:body") else {
+        return Err(format!("{main}: no document body (is this a .docx file?)").into());
+    };
+    // The part a relationship of the main part names, or where such a part usually is.
+    let related = |kind: &str, default: &str| -> String {
+        let target = part.rels.iter().find(|r| r.kind == kind && !r.external).map_or(default, |r| &r.target);
+        resolve(&main, target)
+    };
+    let (theme_key, theme) = shared(&mut pkg, &related("theme", "theme/theme1.xml"), 0, |p| &mut p.theme, |xml| Theme::read(xml))?;
+    let styles = |xml: &_| Ok(Arc::new(Styles::parse(xml, &theme)?));
+    let (_, styles) = shared(&mut pkg, &related("styles", "styles.xml"), theme_key, |p| &mut p.styles, styles)?;
+    let numbering = |xml: &_| Ok(Arc::new(Numbering::new(xml)?));
+    let (_, numbering) = shared(&mut pkg, &related("numbering", "numbering.xml"), 0, |p| &mut p.numbering, numbering)?;
     let mut cx = Shared {
         pkg,
-        styles: Arc::default(),
-        numbering: Arc::default(),
-        theme: Theme::default(),
+        styles,
+        numbering,
+        theme,
         tracked: Tracked::default(),
         formats: HashSet::new(),
         para_styles: HashMap::new(),
-        run_bases: HashMap::new(),
         images: HashMap::new(),
         used_styles: BTreeSet::new(),
-        footnotes: Vec::new(),
-        endnotes: Vec::new(),
-        comments: Vec::new(),
+        refs: Default::default(),
         anchors: HashMap::new(),
         sections: Vec::new(),
     };
-    let (part, tree) = cx.part(&main)?.ok_or("missing document part (is this a .docx file?)")?;
-    let root = tree.root();
-    let Some(content) = root.child("w:body") else {
-        return Err(format!("{main}: no document body (is this a .docx file?)").into());
-    };
-    let related = |kind: &str, default: &str| -> String {
-        part.rels
-            .iter()
-            .find(|r| r.kind == kind && !r.external)
-            .map(|r| resolve(&main, &r.target))
-            .unwrap_or_else(|| resolve(&main, default))
-    };
-    let tree = |xml: &[u8], skip: &[&str]| dom::parse_with(xml, dom::Filter { skip, known: Some(KNOWN) });
-    let mut theme_key = 0;
-    if let Some((key, theme)) = cx.shared(
-        &related("theme", "theme/theme1.xml"),
-        0,
-        |p| &mut p.theme,
-        |xml, _| match Theme::scan(xml) {
-            Some(theme) => Ok(theme),
-            None => Ok(Theme::parse(tree(xml, THEME_SKIP)?.root())),
-        },
-    )? {
-        (theme_key, cx.theme) = (key, theme);
-    }
-    if let Some((_, styles)) = cx.shared(
-        &related("styles", "styles.xml"),
-        theme_key,
-        |p| &mut p.styles,
-        |xml, cx| Ok(Arc::new(Styles::parse(xml, &cx.theme, STYLES_SKIP, KNOWN)?)),
-    )? {
-        cx.styles = styles;
-    }
-    if let Some((_, numbering)) =
-        cx.shared(&related("numbering", "numbering.xml"), 0, |p| &mut p.numbering, |xml, _| Ok(Arc::new(Numbering::new(xml, KNOWN)?)))?
-    {
-        cx.numbering = numbering;
-    }
     let mut doc = Document::default();
     let mut body = Walker::new(&mut cx, &part, false);
     body.blocks_of(content);
     body.finish();
-    doc.stories.push(Story { name: "body".into(), blocks: std::mem::take(&mut body.blocks), sections: std::mem::take(&mut body.sections) });
+    doc.stories.push(Story { name: "body".into(), blocks: body.blocks, sections: body.sections });
 
-    // Headers and footers, in section order. A section that names none of its own carries on
-    // with the previous section's, and one that repeats the previous section's word for word
-    // shows nothing new: either way there is one story, not one per section.
-    let mut refs: Vec<(&'static str, String, String)> = Vec::new();
-    let mut read: HashMap<String, Vec<Block>> = HashMap::new();
-    let mut showing: HashMap<(&'static str, String), Vec<Block>> = HashMap::new();
     // Whether odd and even pages differ is a setting, and matters only to a document with headers for even pages.
     // The settings part is long and that one switch is all of it that is read: look before parsing.
     let settings = related("settings", "settings.xml");
     let even_pages = cx.sections.iter().any(|s| s.refs.iter().any(|r| r.1 == "even"))
-        && match read_part(&mut cx.pkg, &settings) {
-            Some(xml) if xml.windows(17).any(|w| w == b"evenAndOddHeaders") => dom::parse(&xml)
-                .map_err(|e| format!("{settings}: {e}"))?
-                .root()
-                .child("w:evenAndOddHeaders")
-                .is_some_and(|e| !matches!(e.attr("w:val"), Some("0" | "false" | "off"))),
+        && match read_part(&cx.pkg, &settings) {
+            Some(xml) if xml.windows(17).any(|w| w == b"evenAndOddHeaders") => {
+                dom::parse(&xml).map_err(|e| format!("{settings}: {e}"))?.root().child("w:evenAndOddHeaders").is_some_and(toggle)
+            }
             _ => false,
         };
-    for (k, section) in cx.sections.clone().into_iter().enumerate() {
+    // Headers and footers, in section order. A section that names none of its own carries on
+    // with the previous section's, and one that repeats the previous section's word for word
+    // shows nothing new: either way there is one story, not one per section.
+    // Each kind of header and footer met so far: (`header`/`footer`, `default`/`first`/`even`, part path, what it shows).
+    let mut running: Vec<(&'static str, String, String, Vec<Block>)> = Vec::new();
+    let mut read: Vec<(String, Vec<Block>)> = Vec::new();
+    // Headers come before footers, whatever order the sections list them in.
+    let (mut headers, mut footers) = (Vec::new(), Vec::new());
+    for (k, section) in std::mem::take(&mut cx.sections).into_iter().enumerate() {
         let suffix = if k == 0 { String::new() } else { format!(" (section {})", k + 1) };
         for (key, value) in section.page {
             doc.page.push((format!("{key}{suffix}"), value));
         }
-        for r in section.refs {
-            match refs.iter_mut().find(|known| known.0 == r.0 && known.1 == r.1) {
-                Some(known) => known.2 = r.2,
-                None => refs.push(r),
+        for (what, kind, path) in section.refs {
+            match running.iter_mut().find(|known| known.0 == what && known.1 == kind) {
+                Some(known) => known.2 = path,
+                None => running.push((what, kind, path, Vec::new())),
             }
         }
-        for (what, kind, path) in refs.clone() {
-            let shown = match kind.as_str() {
-                "first" => section.title_page,
-                "even" => even_pages,
-                _ => true,
+        for (what, kind, path, showing) in &mut running {
+            let (shown, pages) = match kind.as_str() {
+                "first" => (section.title_page, "first-page "),
+                "even" => (even_pages, "even-page "),
+                _ => (true, ""),
             };
             if !shown {
                 continue;
             }
-            let blocks = match read.get(&path) {
-                Some(b) => b.clone(),
+            let blocks = match read.iter().find(|known| known.0 == *path) {
+                Some(known) => known.1.clone(),
                 None => {
                     let mut blocks = Vec::new();
-                    if let Some((part, tree)) = cx.part(&path)? {
+                    if let Some((part, tree)) = open(&mut cx.pkg, path)? {
                         let mut w = Walker::new(&mut cx, &part, true);
                         w.blocks_of(tree.root());
                         w.finish();
-                        blocks = std::mem::take(&mut w.blocks);
+                        blocks = w.blocks;
                     }
-                    read.insert(path.clone(), blocks.clone());
+                    read.push((path.clone(), blocks.clone()));
                     blocks
                 }
             };
-            let key = (what, kind.clone());
+            // Nothing to show is the same as showing nothing: no story of blank paragraphs.
             if is_blank(&blocks) {
-                showing.remove(&key);
-                continue;
+                showing.clear();
+            } else if *showing != blocks {
+                showing.clone_from(&blocks);
+                let stories = if *what == "header" { &mut headers } else { &mut footers };
+                stories.push(Story { name: format!("{pages}{what}{suffix}"), blocks, sections: Vec::new() });
             }
-            if showing.get(&key) == Some(&blocks) {
-                continue;
-            }
-            showing.insert(key, blocks.clone());
-            let name = match kind.as_str() {
-                "first" => format!("first-page {what}{suffix}"),
-                "even" => format!("even-page {what}{suffix}"),
-                _ => format!("{what}{suffix}"),
-            };
-            doc.stories.push(Story { name, blocks, sections: Vec::new() });
         }
     }
-    // Headers come before footers, whatever order the sections list them in.
-    doc.stories[1..].sort_by_key(|s| !s.name.contains("header"));
+    doc.stories.append(&mut headers);
+    doc.stories.append(&mut footers);
 
     // Notes and comments, in the order the body refers to them.
-    for (story, kind, default, element) in [
-        ("footnotes", "footnotes", "footnotes.xml", "w:footnote"),
-        ("endnotes", "endnotes", "endnotes.xml", "w:endnote"),
-        ("comments", "comments", "comments.xml", "w:comment"),
-    ] {
-        let Some((part, tree)) = cx.part(&related(kind, default))? else { continue };
-        let root = tree.root();
-        let wanted = match story {
-            "footnotes" => cx.footnotes.clone(),
-            "endnotes" => cx.endnotes.clone(),
-            _ => cx.comments.clone(),
-        };
-        let mut items: Vec<Node> = root
-            .children_named(element)
-            .filter(|n| !matches!(n.attr("w:type"), Some("separator" | "continuationSeparator" | "continuationNotice")))
-            .collect();
-        let rank = |n: Node| n.attr("w:id").and_then(|id| wanted.iter().position(|w| w == id)).unwrap_or(usize::MAX);
-        items.sort_by_key(|n| rank(*n));
-        let anchors = cx.anchors.clone();
-        let mut w = Walker::new(&mut cx, &part, true);
-        for item in items {
-            if story == "comments" {
+    for (kind, (story, element)) in NOTES.into_iter().enumerate() {
+        let Some((part, tree)) = open(&mut cx.pkg, &related(story, &format!("{story}.xml")))? else { continue };
+        // One list for each place in that order, and one for what the body never refers to.
+        let wanted = &cx.refs[kind];
+        let mut ranked = vec![Vec::new(); wanted.len() + 1];
+        for item in tree.root().children_named(element) {
+            if matches!(item.attr("w:type"), Some("separator" | "continuationSeparator" | "continuationNotice")) {
+                continue;
+            }
+            let id = item.attr("w:id");
+            // A comment is a section of its story, titled by who made it and on what.
+            let title = (kind == COMMENTS).then(|| {
                 let author = item.attr("w:author").filter(|a| !a.trim().is_empty()).unwrap_or("unknown author");
-                let anchor = item.attr("w:id").and_then(|id| anchors.get(id)).map(|t| body::clip_title(t)).filter(|t| !t.is_empty());
-                let title = match anchor {
+                match id.and_then(|id| cx.anchors.get(id)).map(|t| body::clip_title(t)).filter(|t| !t.is_empty()) {
                     Some(text) => format!("{author} on {}", crate::model::quote(&text)),
                     None => author.to_string(),
-                };
+                }
+            });
+            let rank = id.and_then(|id| wanted.iter().position(|w| w == id)).unwrap_or(wanted.len());
+            ranked[rank].push((item, title));
+        }
+        let mut w = Walker::new(&mut cx, &part, true);
+        for (item, title) in ranked.into_iter().flatten() {
+            if let Some(title) = title {
                 w.sections.push((w.blocks.len(), title));
             }
             w.note_start = true;
@@ -692,11 +618,7 @@ fn read_with<'a>(bytes: &'a [u8], cache: Option<&'a Mutex<PartCache<'a, Parsed>>
             w.note_start = false;
         }
         if !is_blank(&w.blocks) {
-            doc.stories.push(Story {
-                name: story.into(),
-                blocks: std::mem::take(&mut w.blocks),
-                sections: std::mem::take(&mut w.sections),
-            });
+            doc.stories.push(Story { name: story.into(), blocks: w.blocks, sections: w.sections });
         }
     }
 

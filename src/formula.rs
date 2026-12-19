@@ -11,23 +11,31 @@ use crate::a1::{MAX_COL, MAX_ROW, col_name};
 enum Kind {
     /// `A1`
     Cell,
-    /// `A:C` (stored in `col`/`col2`)
+    /// `A:C`
     Cols,
-    /// `1:5` (stored in `row`/`row2`)
+    /// `1:5`
     Rows,
 }
+
+impl Kind {
+    /// The axis of each of a reference's two parts.
+    fn axes(self) -> [Axis; 2] {
+        match self {
+            Kind::Cell => [Axis::Col, Axis::Row],
+            Kind::Cols => [Axis::Col, Axis::Col],
+            Kind::Rows => [Axis::Row, Axis::Row],
+        }
+    }
+}
+
+/// A column or row index as written, and whether it is absolute (`$`).
+type Part = (u32, bool);
 
 #[derive(Debug, Clone, Copy)]
 struct Ref<'a> {
     kind: Kind,
-    col: u32,
-    row: u32,
-    col_abs: bool,
-    row_abs: bool,
-    /// Second endpoint of a whole-column / whole-row span.
-    col2: u32,
-    row2: u32,
-    abs2: bool,
+    /// `A1`: its column, then its row. A whole-column / whole-row span: its two endpoints.
+    parts: [Part; 2],
     /// Sheet qualifier as written (`Sheet1`, `'My Sheet'`), if any.
     sheet: Option<&'a str>,
 }
@@ -49,7 +57,7 @@ pub enum Axis {
 pub type RefMap<'m> = &'m dyn Fn(Option<&str>, Axis, u32) -> Option<u32>;
 
 /// `'My Sheet'` -> `My Sheet`.
-pub fn unquote_sheet(s: &str) -> String {
+fn unquote_sheet(s: &str) -> String {
     match s.strip_prefix('\'').and_then(|x| x.strip_suffix('\'')) {
         Some(inner) => inner.replace("''", "'"),
         None => s.to_string(),
@@ -64,57 +72,42 @@ fn ends_ref(next: Option<&u8>) -> bool {
     !matches!(next, Some(&n) if is_ident(n) || n == b'(' || n == b'!' || n == b'$')
 }
 
-fn col_at(b: &[u8], mut i: usize) -> Option<(u32, bool, usize)> {
+/// The column letters or row digits at `i`, with their `$` if any, and where they end.
+fn part_at(b: &[u8], mut i: usize, axis: Axis) -> Option<(Part, usize)> {
+    // First digit, radix, value of the first digit, most digits, largest index.
+    let (zero, radix, low, len, max) = match axis {
+        Axis::Col => (b'A', 26, 1, 3, MAX_COL),
+        Axis::Row => (b'0', 10, 0, 8, MAX_ROW),
+    };
     let abs = b.get(i) == Some(&b'$');
-    if abs {
-        i += 1;
-    }
+    i += abs as usize;
     let start = i;
-    let mut col = 0u32;
-    while i < b.len() && b[i].is_ascii_uppercase() && i - start < 4 {
-        col = col * 26 + (b[i] - b'A') as u32 + 1;
+    let mut v = 0u32;
+    while i < b.len() && b[i].wrapping_sub(zero) < radix && i - start <= len {
+        v = v * radix as u32 + (b[i] - zero) as u32 + low;
         i += 1;
     }
-    (i > start && i - start <= 3 && col <= MAX_COL).then_some((col, abs, i))
-}
-
-fn row_at(b: &[u8], mut i: usize) -> Option<(u32, bool, usize)> {
-    let abs = b.get(i) == Some(&b'$');
-    if abs {
-        i += 1;
-    }
-    let start = i;
-    let mut row = 0u32;
-    while i < b.len() && b[i].is_ascii_digit() && i - start < 8 {
-        row = row * 10 + (b[i] - b'0') as u32;
-        i += 1;
-    }
-    (i > start && (1..=MAX_ROW).contains(&row)).then_some((row, abs, i))
+    (i > start && i - start <= len && (1..=max).contains(&v)).then_some(((v, abs), i))
 }
 
 /// A reference starting at `start`: `A1`, `$A$1`, `A:C`, `$1:$5`.
 fn try_ref(b: &[u8], start: usize) -> Option<(Ref<'static>, usize)> {
-    let blank = Ref { kind: Kind::Cell, col: 0, row: 0, col_abs: false, row_abs: false, col2: 0, row2: 0, abs2: false, sheet: None };
-    if let Some((col, col_abs, i)) = col_at(b, start) {
-        if let Some((row, row_abs, end)) = row_at(b, i) {
-            return ends_ref(b.get(end)).then_some((Ref { col, row, col_abs, row_abs, ..blank }, end));
-        }
-        if b.get(i) == Some(&b':') {
-            let (col2, abs2, end) = col_at(b, i + 1)?;
-            // `A:C`, but not the start of `A:C5`
-            let next = b.get(end);
-            if ends_ref(next) && !matches!(next, Some(n) if n.is_ascii_digit()) {
-                return Some((Ref { kind: Kind::Cols, col, col_abs, col2, abs2, ..blank }, end));
-            }
-        }
-        return None;
+    let col = part_at(b, start, Axis::Col);
+    if let Some((col, i)) = col
+        && let Some((row, end)) = part_at(b, i, Axis::Row)
+    {
+        return ends_ref(b.get(end)).then_some((Ref { kind: Kind::Cell, parts: [col, row], sheet: None }, end));
     }
-    let (row, row_abs, i) = row_at(b, start)?;
+    let (kind, axis, (first, i)) = match col {
+        Some(col) => (Kind::Cols, Axis::Col, col),
+        None => (Kind::Rows, Axis::Row, part_at(b, start, Axis::Row)?),
+    };
     if b.get(i) != Some(&b':') {
         return None;
     }
-    let (row2, abs2, end) = row_at(b, i + 1)?;
-    ends_ref(b.get(end)).then_some((Ref { kind: Kind::Rows, row, row_abs, row2, abs2, ..blank }, end))
+    // `A:C`, but not the start of `A:C5`: a digit does not end a reference.
+    let (last, end) = part_at(b, i + 1, axis)?;
+    ends_ref(b.get(end)).then_some((Ref { kind, parts: [first, last], sheet: None }, end))
 }
 
 fn scan(f: &str) -> Vec<Tok<'_>> {
@@ -207,36 +200,15 @@ fn scan(f: &str) -> Vec<Tok<'_>> {
     toks
 }
 
-fn push_col(out: &mut String, abs: bool, col: u32) {
-    if abs {
-        out.push('$');
-    }
-    out.push_str(&col_name(col));
-}
-
-fn push_row(out: &mut String, abs: bool, row: u32) {
-    if abs {
-        out.push('$');
-    }
-    out.push_str(&row.to_string());
-}
-
 fn write_ref(out: &mut String, r: &Ref) {
-    match r.kind {
-        Kind::Cell => {
-            push_col(out, r.col_abs, r.col);
-            push_row(out, r.row_abs, r.row);
-        }
-        Kind::Cols => {
-            push_col(out, r.col_abs, r.col);
+    for (i, ((index, abs), axis)) in r.parts.into_iter().zip(r.kind.axes()).enumerate() {
+        if i == 1 && r.kind != Kind::Cell {
             out.push(':');
-            push_col(out, r.abs2, r.col2);
         }
-        Kind::Rows => {
-            push_row(out, r.row_abs, r.row);
-            out.push(':');
-            push_row(out, r.abs2, r.row2);
+        if abs {
+            out.push('$');
         }
+        out.push_str(&if axis == Axis::Col { col_name(index) } else { index.to_string() });
     }
 }
 
@@ -245,29 +217,22 @@ pub fn shift(f: &str, dr: i64, dc: i64) -> String {
     if dr == 0 && dc == 0 {
         return f.to_string();
     }
-    let mv = |v: u32, abs: bool, d: i64, max: u32| -> Option<u32> {
-        let n = if abs { v as i64 } else { v as i64 + d };
-        (1..=max as i64).contains(&n).then_some(n as u32)
-    };
     let mut out = String::with_capacity(f.len() + 4);
     for t in scan(f) {
         match t {
             Tok::Text(s) => out.push_str(s),
             Tok::Ref(mut r) => {
-                let moved = match r.kind {
-                    Kind::Cell => {
-                        mv(r.col, r.col_abs, dc, MAX_COL).zip(mv(r.row, r.row_abs, dr, MAX_ROW)).map(|(c, w)| (r.col, r.row) = (c, w))
-                    }
-                    Kind::Cols => {
-                        mv(r.col, r.col_abs, dc, MAX_COL).zip(mv(r.col2, r.abs2, dc, MAX_COL)).map(|(a, z)| (r.col, r.col2) = (a, z))
-                    }
-                    Kind::Rows => {
-                        mv(r.row, r.row_abs, dr, MAX_ROW).zip(mv(r.row2, r.abs2, dr, MAX_ROW)).map(|(a, z)| (r.row, r.row2) = (a, z))
-                    }
-                };
-                match moved {
-                    Some(()) => write_ref(&mut out, &r),
-                    None => out.push_str("#REF!"),
+                let mut inside = true;
+                for (part, axis) in r.parts.iter_mut().zip(r.kind.axes()) {
+                    let (d, max) = if axis == Axis::Col { (dc, MAX_COL) } else { (dr, MAX_ROW) };
+                    let moved = if part.1 { part.0 as i64 } else { part.0 as i64 + d };
+                    inside &= (1..=max as i64).contains(&moved);
+                    part.0 = moved as u32;
+                }
+                if inside {
+                    write_ref(&mut out, &r);
+                } else {
+                    out.push_str("#REF!");
                 }
             }
         }
@@ -275,14 +240,19 @@ pub fn shift(f: &str, dr: i64, dc: i64) -> String {
     out
 }
 
-/// First surviving index in `lo..=hi` (scanning up), mapped.
-fn first_alive(map: RefMap, sheet: Option<&str>, axis: Axis, lo: u32, hi: u32) -> Option<u32> {
-    (lo..=hi).find_map(|i| map(sheet, axis, i))
+/// The first and the last index of `lo..=hi` that survive, mapped.
+fn alive(map: RefMap, sheet: Option<&str>, axis: Axis, lo: u32, hi: u32) -> Option<(u32, u32)> {
+    Some(((lo..=hi).find_map(|i| map(sheet, axis, i))?, (lo..=hi).rev().find_map(|i| map(sheet, axis, i))?))
 }
 
-/// Last surviving index in `lo..=hi` (scanning down), mapped.
-fn last_alive(map: RefMap, sheet: Option<&str>, axis: Axis, lo: u32, hi: u32) -> Option<u32> {
-    (lo..=hi).rev().find_map(|i| map(sheet, axis, i))
+/// The far corner of the range (`A1:B9`) that the cell reference `r` opens, given the tokens after it.
+fn range_end<'a>(r: &Ref, rest: &[Tok<'a>]) -> Option<Ref<'a>> {
+    match rest {
+        [Tok::Text(":"), Tok::Ref(e), ..] if e.kind == Kind::Cell && e.parts[0].0 >= r.parts[0].0 && e.parts[1].0 >= r.parts[1].0 => {
+            Some(*e)
+        }
+        _ => None,
+    }
 }
 
 /// Rewrite references through a row/column mapping: how a spreadsheet app
@@ -299,41 +269,22 @@ pub fn remap(f: &str, map: RefMap) -> Option<String> {
                 let mut r = *r;
                 let sheet_name = r.sheet.map(unquote_sheet);
                 let sheet = sheet_name.as_deref();
-                match r.kind {
-                    Kind::Cols => {
-                        let (lo, hi) = (r.col.min(r.col2), r.col.max(r.col2));
-                        (r.col, r.col2) = (first_alive(map, sheet, Axis::Col, lo, hi)?, last_alive(map, sheet, Axis::Col, lo, hi)?);
+                let axes = r.kind.axes();
+                if r.kind != Kind::Cell {
+                    let (a, z) = (r.parts[0].0, r.parts[1].0);
+                    (r.parts[0].0, r.parts[1].0) = alive(map, sheet, axes[0], a.min(z), a.max(z))?;
+                } else if let Some(mut e) = range_end(&r, &toks[i + 1..]) {
+                    // `A1:B9` is a range: its corners shrink inwards past deleted lines.
+                    for k in 0..2 {
+                        (r.parts[k].0, e.parts[k].0) = alive(map, sheet, axes[k], r.parts[k].0, e.parts[k].0)?;
                     }
-                    Kind::Rows => {
-                        let (lo, hi) = (r.row.min(r.row2), r.row.max(r.row2));
-                        (r.row, r.row2) = (first_alive(map, sheet, Axis::Row, lo, hi)?, last_alive(map, sheet, Axis::Row, lo, hi)?);
-                    }
-                    Kind::Cell => {
-                        // `A1:B9` is a range: its corners shrink inwards past deleted lines.
-                        let end = match (toks.get(i + 1), toks.get(i + 2)) {
-                            (Some(Tok::Text(":")), Some(Tok::Ref(e))) if e.kind == Kind::Cell && e.row >= r.row && e.col >= r.col => {
-                                Some(*e)
-                            }
-                            _ => None,
-                        };
-                        if let Some(mut e) = end {
-                            r.row = first_alive(map, sheet, Axis::Row, r.row, e.row)?;
-                            r.col = first_alive(map, sheet, Axis::Col, r.col, e.col)?;
-                            // The start survived, so scanning down from the end terminates there at the latest.
-                            let orig = match &toks[i] {
-                                Tok::Ref(o) => *o,
-                                Tok::Text(_) => unreachable!(),
-                            };
-                            e.row = last_alive(map, sheet, Axis::Row, orig.row, e.row)?;
-                            e.col = last_alive(map, sheet, Axis::Col, orig.col, e.col)?;
-                            write_ref(&mut out, &r);
-                            out.push(':');
-                            write_ref(&mut out, &e);
-                            i += 3;
-                            continue;
-                        }
-                        r.row = map(sheet, Axis::Row, r.row)?;
-                        r.col = map(sheet, Axis::Col, r.col)?;
+                    write_ref(&mut out, &r);
+                    out.push(':');
+                    r = e;
+                    i += 2;
+                } else {
+                    for k in 0..2 {
+                        r.parts[k].0 = map(sheet, axes[k], r.parts[k].0)?;
                     }
                 }
                 write_ref(&mut out, &r);
@@ -353,11 +304,7 @@ pub fn covers_same_cells(f: &str, fwd: RefMap, back: RefMap) -> bool {
     // Old lines of lo..=hi that survive land inside lo..=hi, and the new lines
     // lo..=hi that existed before came from inside lo..=hi.
     let span_ok = |sheet: Option<&str>, axis: Axis, lo: u32, hi: u32| -> bool {
-        let inside = |v: Option<u32>| v.is_none_or(|v| (lo..=hi).contains(&v));
-        inside(first_alive(fwd, sheet, axis, lo, hi))
-            && inside(last_alive(fwd, sheet, axis, lo, hi))
-            && inside(first_alive(back, sheet, axis, lo, hi))
-            && inside(last_alive(back, sheet, axis, lo, hi))
+        [fwd, back].into_iter().all(|map| alive(map, sheet, axis, lo, hi).is_none_or(|(a, z)| lo <= a.min(z) && a.max(z) <= hi))
     };
     let toks = scan(f);
     let mut i = 0;
@@ -365,16 +312,14 @@ pub fn covers_same_cells(f: &str, fwd: RefMap, back: RefMap) -> bool {
         if let Tok::Ref(r) = &toks[i] {
             let sheet_name = r.sheet.map(unquote_sheet);
             let sheet = sheet_name.as_deref();
-            let ok = match r.kind {
-                Kind::Cols => span_ok(sheet, Axis::Col, r.col.min(r.col2), r.col.max(r.col2)),
-                Kind::Rows => span_ok(sheet, Axis::Row, r.row.min(r.row2), r.row.max(r.row2)),
-                Kind::Cell => match (toks.get(i + 1), toks.get(i + 2)) {
-                    (Some(Tok::Text(":")), Some(Tok::Ref(e))) if e.kind == Kind::Cell && e.row >= r.row && e.col >= r.col => {
-                        i += 2;
-                        span_ok(sheet, Axis::Row, r.row, e.row) && span_ok(sheet, Axis::Col, r.col, e.col)
-                    }
-                    _ => fwd(sheet, Axis::Row, r.row) == Some(r.row) && fwd(sheet, Axis::Col, r.col) == Some(r.col),
-                },
+            let (axes, [a, z]) = (r.kind.axes(), r.parts.map(|p| p.0));
+            let ok = if r.kind != Kind::Cell {
+                span_ok(sheet, axes[0], a.min(z), a.max(z))
+            } else if let Some(e) = range_end(r, &toks[i + 1..]) {
+                i += 2;
+                span_ok(sheet, Axis::Col, a, e.parts[0].0) && span_ok(sheet, Axis::Row, z, e.parts[1].0)
+            } else {
+                fwd(sheet, Axis::Col, a) == Some(a) && fwd(sheet, Axis::Row, z) == Some(z)
             };
             if !ok {
                 return false;

@@ -7,8 +7,7 @@
 //! distinct name is resolved and allocated once per part, and subtrees nobody
 //! reads can be skipped unparsed.
 
-use quick_xml::events::{BytesStart, Event};
-use quick_xml::reader::Reader;
+use super::xml::{Event, Reader, Tag, unescape};
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 use std::sync::Arc;
@@ -240,8 +239,6 @@ struct Resolver {
     /// The address of the filter's list of known names, or 0.
     known: u64,
     known_names: Option<&'static [&'static str]>,
-    /// The attributes of the tag being read, kept between tags to save allocating.
-    found: Vec<(Span, Span)>,
     /// The tables for `context`.
     tables: Tables,
     /// The tables of the contexts seen before.
@@ -269,8 +266,8 @@ const SHELF_LIMIT: usize = 64;
 
 impl Resolver {
     /// Take in the namespace declarations of a tag; returns how many there were.
-    fn declare(&mut self, e: &BytesStart) -> usize {
-        let raw = e.attributes_raw();
+    fn declare(&mut self, e: &Tag) -> usize {
+        let raw = e.rest;
         let mut h = Fnv(self.context);
         h.write(raw);
         let key = h.finish();
@@ -288,14 +285,13 @@ impl Resolver {
         }
         let before = self.context;
         let mut added = 0;
-        for a in e.attributes().with_checks(false).flatten() {
-            let key = a.key.as_ref();
+        for (key, value) in e.attrs() {
             let prefix = match key.strip_prefix(b"xmlns") {
                 Some([]) => &[][..],
                 Some([b':', prefix @ ..]) => prefix,
                 _ => continue,
             };
-            self.scope(prefix, prefix_of(&a.value));
+            self.scope(prefix, prefix_of(value));
             added += 1;
         }
         if added > 0 {
@@ -420,91 +416,18 @@ impl Resolver {
     }
 
     /// Add the attributes of a tag to the tree, namespace declarations left out. Returns their range.
-    /// `whole` is the part as text, when it is valid text: values are then cut out of it unchecked.
-    fn attributes(&mut self, e: &BytesStart, whole: Option<&str>, tree: &mut Tree) -> (u32, u32) {
+    fn attributes(&mut self, e: &Tag, tree: &mut Tree) -> (u32, u32) {
         let from = tree.attrs.len() as u32;
-        let raw = e.attributes_raw();
-        let mut found = std::mem::take(&mut self.found);
-        found.clear();
-        if split_attributes(raw, &mut found) {
-            for &(key, value) in &found {
-                let key = &raw[key.0..key.1];
-                if key.starts_with(b"xmlns") && matches!(key.get(5), None | Some(b':')) {
-                    continue;
-                }
-                let Some(name) = self.attribute(key) else { continue };
-                let value = &raw[value.0..value.1];
-                let at = tree.values.len() as u32;
-                match whole.and_then(|w| w.get(offset_in(w.as_bytes(), value)?..)?.get(..value.len())) {
-                    // Most values hold nothing to unescape.
-                    Some(v) if !v.contains('&') => tree.values.push_str(v),
-                    _ => match quick_xml::escape::unescape(&String::from_utf8_lossy(value)) {
-                        Ok(v) => tree.values.push_str(&v),
-                        Err(_) => tree.values.push_str(&String::from_utf8_lossy(value)),
-                    },
-                }
-                tree.attrs.push((name, at, tree.values.len() as u32 - at));
+        for (key, value) in e.attrs() {
+            if key.starts_with(b"xmlns") && matches!(key.get(5), None | Some(b':')) {
+                continue;
             }
-        } else {
-            // Not written the plain way: the XML reader's own, more forgiving, splitting.
-            for a in e.attributes().with_checks(false).flatten() {
-                let key = a.key.as_ref();
-                if key.starts_with(b"xmlns") && matches!(key.get(5), None | Some(b':')) {
-                    continue;
-                }
-                let Some(name) = self.attribute(key) else { continue };
-                let at = tree.values.len() as u32;
-                match a.unescape_value() {
-                    Ok(v) => tree.values.push_str(&v),
-                    Err(_) => tree.values.push_str(&String::from_utf8_lossy(&a.value)),
-                }
-                tree.attrs.push((name, at, tree.values.len() as u32 - at));
-            }
+            let Some(name) = self.attribute(key) else { continue };
+            let at = tree.values.len() as u32;
+            tree.values.push_str(&unescape(value));
+            tree.attrs.push((name, at, tree.values.len() as u32 - at));
         }
-        self.found = found;
         (from, tree.attrs.len() as u32)
-    }
-}
-
-/// Where `piece`, a slice of `whole`, starts in it.
-fn offset_in(whole: &[u8], piece: &[u8]) -> Option<usize> {
-    let at = (piece.as_ptr() as usize).checked_sub(whole.as_ptr() as usize)?;
-    (at + piece.len() <= whole.len()).then_some(at)
-}
-
-type Span = (usize, usize);
-
-/// Split the attributes of a tag written the plain way (`key="value"`, either
-/// quote, nothing odd) into `out`, as ranges of `raw`. `false` when it is
-/// written any other way: `out` is then to be ignored.
-fn split_attributes(raw: &[u8], out: &mut Vec<(Span, Span)>) -> bool {
-    let n = raw.len();
-    let mut i = 0;
-    loop {
-        while i < n && raw[i].is_ascii_whitespace() {
-            i += 1;
-        }
-        if i == n {
-            return true;
-        }
-        // Attributes are separated from the name and from each other by white space.
-        if i == 0 {
-            return false;
-        }
-        let key = i;
-        while i < n && !matches!(raw[i], b'=' | b'"' | b'\'' | b'<' | b'>' | b'/') && !raw[i].is_ascii_whitespace() {
-            i += 1;
-        }
-        if i == key || i + 2 > n || raw[i] != b'=' || !matches!(raw[i + 1], b'"' | b'\'') {
-            return false;
-        }
-        let (quote, value) = (raw[i + 1], i + 2);
-        let Some(len) = raw[value..].iter().position(|b| *b == quote) else { return false };
-        out.push(((key, i), (value, value + len)));
-        i = value + len + 1;
-        if i < n && !raw[i].is_ascii_whitespace() {
-            return false;
-        }
     }
 }
 
@@ -588,38 +511,24 @@ impl Outline {
 /// `Ok(true)` when it holds nothing but elements and text after its
 /// declaration: no comments, CDATA sections, instructions or doctype.
 pub fn check(xml: &[u8]) -> Result<bool, String> {
-    let mut reader = Reader::from_reader(xml);
-    let bad = |e: &dyn std::fmt::Display| format!("truncated or malformed XML: {e}");
-    let (mut depth, mut roots, mut plain) = (0usize, 0usize, true);
+    let mut reader = Reader::new(xml);
+    let mut roots = 0;
     loop {
-        match reader.read_event() {
-            Ok(Event::Start(_)) => {
-                roots += usize::from(depth == 0);
-                depth += 1;
-            }
-            Ok(Event::Empty(_)) => roots += usize::from(depth == 0),
-            Ok(Event::End(_)) => {
-                depth = depth.checked_sub(1).ok_or("truncated or malformed XML: unexpected closing tag")?;
-            }
-            Ok(Event::Text(_) | Event::Decl(_)) => {}
-            Ok(Event::Eof) => break,
-            Ok(_) => plain = false,
-            Err(e) => return Err(bad(&e)),
+        match reader.event()? {
+            Event::Start(_) => roots += usize::from(reader.depth() == 1),
+            Event::Empty(_) => roots += usize::from(reader.depth() == 0),
+            Event::Eof => break,
+            _ => {}
         }
-    }
-    if depth != 0 {
-        return Err("truncated or malformed XML: an element is never closed".into());
     }
     if roots == 0 {
         return Err("truncated or malformed XML: no root element".into());
     }
-    Ok(plain)
+    Ok(reader.plain)
 }
 
 fn build(xml: &[u8], filter: Filter, names: &mut Resolver, mut outline: Option<&mut Pieces>) -> Result<Tree, String> {
-    let mut reader = Reader::from_reader(xml);
-    // The part as text, for cutting values and text out of it without checking each one.
-    let whole = std::str::from_utf8(xml).ok();
+    let mut reader = Reader::new(xml);
     let mut tree = Tree {
         nodes: Vec::with_capacity(xml.len() / 32 + 8),
         attrs: Vec::with_capacity(xml.len() / 48 + 8),
@@ -630,18 +539,8 @@ fn build(xml: &[u8], filter: Filter, names: &mut Resolver, mut outline: Option<&
     tree.nodes.push(blank(Name::Known(""), (0, 0)));
     // Open elements, innermost last: (index, namespaces it declared).
     let mut stack: Vec<(u32, usize)> = vec![(0, 0)];
-    let bad = |e: &dyn std::fmt::Display| format!("truncated or malformed XML: {e}");
     // Asked of every tag, and nearly always answered no.
-    let declares = |e: &BytesStart| {
-        let mut rest = e.attributes_raw();
-        while let Some(at) = rest.iter().position(|b| *b == b'x') {
-            if rest[at..].starts_with(b"xmlns") {
-                return true;
-            }
-            rest = &rest[at + 1..];
-        }
-        false
-    };
+    let declares = |e: &Tag| memchr::memmem::find(e.rest, b"xmlns").is_some();
     // Put a new element under the innermost open one.
     let add = |tree: &mut Tree, parent: u32, raw: Raw| -> u32 {
         let at = tree.nodes.len() as u32;
@@ -671,25 +570,25 @@ fn build(xml: &[u8], filter: Filter, names: &mut Resolver, mut outline: Option<&
     };
     loop {
         let top = stack.last().expect("the document node").0;
-        let before = reader.buffer_position() as usize;
-        match reader.read_event() {
-            Ok(Event::Start(e)) => {
+        let before = reader.at;
+        match reader.event()? {
+            Event::Start(e) => {
                 let declared = if declares(&e) { names.declare(&e) } else { 0 };
-                let name = names.element(e.name().as_ref());
+                let name = names.element(e.name);
                 if filter.skip.contains(&name.as_str()) {
-                    reader.read_to_end(e.name()).map_err(|e| bad(&e))?;
+                    reader.skip()?;
                     names.close(declared);
                     continue;
                 }
-                let attrs = names.attributes(&e, whole, &mut tree);
+                let attrs = names.attributes(&e, &mut tree);
                 let at = add(&mut tree, top, blank(name, attrs));
                 match &mut outline {
                     // The root of an outline: what it declares holds for every piece.
                     Some(pieces) if stack.len() == 1 => pieces.declared = names.declared(),
                     // A child of the root: note where it is and pass over what is inside.
                     Some(pieces) if stack.len() == 2 => {
-                        reader.read_to_end(e.name()).map_err(|e| bad(&e))?;
-                        pieces.spans.push((at, (before, reader.buffer_position() as usize)));
+                        reader.skip()?;
+                        pieces.spans.push((at, (before, reader.at)));
                         names.close(declared);
                         continue;
                     }
@@ -697,46 +596,31 @@ fn build(xml: &[u8], filter: Filter, names: &mut Resolver, mut outline: Option<&
                 }
                 stack.push((at, declared));
             }
-            Ok(Event::Empty(e)) => {
+            Event::Empty(e) => {
                 let declared = if declares(&e) { names.declare(&e) } else { 0 };
                 // The root is the root, whatever it is called and however empty.
-                let name = if stack.len() == 1 { Some(names.element(e.name().as_ref())) } else { names.empty(e.name().as_ref()) };
+                let name = if stack.len() == 1 { Some(names.element(e.name)) } else { names.empty(e.name) };
                 if let Some(name) = name
                     && !filter.skip.contains(&name.as_str())
                 {
-                    let attrs = names.attributes(&e, whole, &mut tree);
+                    let attrs = names.attributes(&e, &mut tree);
                     let at = add(&mut tree, top, blank(name, attrs));
                     if let Some(pieces) = &mut outline
                         && stack.len() == 2
                     {
-                        pieces.spans.push((at, (before, reader.buffer_position() as usize)));
+                        pieces.spans.push((at, (before, reader.at)));
                     }
                 }
                 names.close(declared);
             }
-            Ok(Event::End(_)) => {
-                if stack.len() < 2 {
-                    return Err("truncated or malformed XML: unexpected closing tag".into());
-                }
+            Event::End(_) => {
                 let (_, declared) = stack.pop().expect("an open element");
                 names.close(declared);
             }
-            Ok(Event::Text(t)) => match whole.and_then(|w| w.get(offset_in(xml, &t)?..)?.get(..t.len())) {
-                Some(s) if !s.contains('&') => write(&mut tree, top, s),
-                _ => match t.unescape() {
-                    Ok(s) => write(&mut tree, top, &s),
-                    Err(_) => write(&mut tree, top, &String::from_utf8_lossy(&t)),
-                },
-            },
-            Ok(Event::CData(t)) => write(&mut tree, top, &String::from_utf8_lossy(&t)),
-            Ok(Event::Eof) => break,
-            Err(e) => return Err(bad(&e)),
-            _ => {}
+            Event::Text(t) => write(&mut tree, top, &unescape(t)),
+            Event::CData(t) => write(&mut tree, top, &String::from_utf8_lossy(t)),
+            Event::Eof => break,
         }
-    }
-    if stack.len() != 1 {
-        let open = stack.last().map_or("?", |(at, _)| tree.nodes[*at as usize].name.as_str());
-        return Err(format!("truncated or malformed XML: <{open}> is never closed"));
     }
     if tree.nodes[0].first_child == NONE {
         return Err("truncated or malformed XML: no root element".into());
@@ -846,11 +730,6 @@ mod tests {
         };
         assert_eq!(dump(&plain), "k=1;l=two \"2\";m=x & y|?:b:,?:c:n=\u{e9}");
         assert_eq!(dump(&plain), dump(&odd));
-        let mut out = Vec::new();
-        assert!(split_attributes(b" a=\"1\"  b='2'\n", &mut out) && out.len() == 2);
-        for odd in [&b" a = \"1\""[..], b" a=1", b" a=\"1\"b=\"2\"", b" a=\"1", b" a", b"a=\"1\"", b" =\"1\""] {
-            assert!(!split_attributes(odd, &mut Vec::new()), "{:?}", String::from_utf8_lossy(odd));
-        }
     }
 
     #[test]
@@ -893,7 +772,7 @@ mod tests {
     #[test]
     fn malformed_input_is_an_error() {
         assert!(parse(b"<a><b></a>").is_err());
-        assert!(parse(b"<a><b>").unwrap_err().contains("never closed"));
+        assert!(parse(b"<a><b>").unwrap_err().contains("no end tag for b"));
         assert!(parse(b"").is_err());
     }
 }

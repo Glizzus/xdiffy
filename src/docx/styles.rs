@@ -1,13 +1,17 @@
 //! Styles, document defaults and numbering: everything needed to turn "this
 //! run has style X and a `<w:b/>`" into the formatting a reader sees.
 
-use crate::doc_model::{CharFmt, List, ListKind, ParaFmt};
-use crate::ooxml::dom::{self, Filter, Node};
+use super::KNOWN;
+use crate::doc_model::{CharFmt, List, ListKind, ParaFmt, points};
+use crate::ooxml::dom::{self, Filter, Node, Tree};
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, OnceLock};
+
+/// For a part, or a piece of one, of which everything this reader knows the name of is wanted.
+const WHOLE: Filter = Filter { skip: &[], known: Some(KNOWN) };
 
 /// `<w:b/>` and `<w:b w:val="1"/>` are on, `<w:b w:val="0"/>` is off.
-fn toggle(n: Node) -> bool {
+pub fn toggle(n: Node) -> bool {
     !matches!(n.attr("w:val"), Some("0" | "false" | "off"))
 }
 
@@ -42,15 +46,30 @@ fn colour(v: &str) -> String {
 /// Fonts a theme stands for.
 #[derive(Default, Clone)]
 pub struct Theme {
-    pub major: String,
-    pub minor: String,
+    major: String,
+    minor: String,
 }
 
 impl Theme {
+    /// The fonts of the theme part `xml`.
+    pub fn read(xml: &[u8]) -> Result<Theme, String> {
+        if let Some(theme) = Theme::scan(xml) {
+            return Ok(theme);
+        }
+        // Written some other way: parsed, without its elements that are large and never read.
+        let skip = &["a:clrScheme", "a:fmtScheme", "a:objectDefaults", "a:extraClrSchemeLst", "a:custClrLst", "a:extLst"];
+        let tree = dom::parse_with(xml, Filter { skip, known: Some(KNOWN) })?;
+        let face = |group: &str| {
+            let latin = tree.root().find(group).and_then(|g| g.child("a:latin"));
+            latin.and_then(|l| l.attr("typeface")).unwrap_or("").to_string()
+        };
+        Ok(Theme { major: face("a:majorFont"), minor: face("a:minorFont") })
+    }
+
     /// The two fonts of a theme written the usual way, found without parsing
     /// the part, which is long and holds nothing else of use here. `None` when
-    /// it is written some other way (another prefix, say): then it is parsed.
-    pub fn scan(xml: &[u8]) -> Option<Theme> {
+    /// it is written some other way (another prefix, say).
+    fn scan(xml: &[u8]) -> Option<Theme> {
         let xml = std::str::from_utf8(xml).ok()?;
         // Both fonts are in the font scheme, which comes after the long colour scheme.
         let xml = &xml[xml.find("<a:fontScheme")?..];
@@ -66,230 +85,151 @@ impl Theme {
         Some(Theme { major: face("<a:majorFont>", "</a:majorFont>")?, minor: face("<a:minorFont>", "</a:minorFont>")? })
     }
 
-    pub fn parse(root: Node) -> Theme {
-        let face =
-            |group: &str| root.find(group).and_then(|g| g.child("a:latin")).and_then(|l| l.attr("typeface")).unwrap_or("").to_string();
-        Theme { major: face("a:majorFont"), minor: face("a:minorFont") }
-    }
-
     fn font(&self, name: &str) -> Option<String> {
         let f = if name.starts_with("major") { &self.major } else { &self.minor };
         (!f.is_empty()).then(|| f.clone())
     }
 }
 
-/// Character properties as one `<w:rPr>` states them: only what it mentions.
-#[derive(Default, Clone, PartialEq)]
-pub struct RPr {
-    pub style: Option<String>,
-    font: Option<String>,
-    size: Option<u32>,
-    bold: Option<bool>,
-    italic: Option<bool>,
-    underline: Option<String>,
-    strike: Option<bool>,
-    color: Option<String>,
-    highlight: Option<String>,
-    shading: Option<String>,
-    vertical: Option<String>,
-    caps: Option<bool>,
-    small_caps: Option<bool>,
-    hidden: Option<bool>,
-}
-
-impl RPr {
-    pub fn parse(n: Node, theme: &Theme) -> RPr {
-        let mut p = RPr::default();
-        for c in n.children() {
-            match c.name() {
-                "w:rStyle" => p.style = c.attr("w:val").map(str::to_string),
-                "w:rFonts" => {
-                    // The font of Latin text. The fonts for complex and East Asian scripts are often
-                    // set on their own (LibreOffice writes `w:cs=""`), and say nothing about it.
-                    let named = ["w:ascii", "w:hAnsi"].iter().find_map(|a| c.attr(a)).filter(|f| !f.is_empty()).map(str::to_string);
-                    let themed = || ["w:asciiTheme", "w:hAnsiTheme"].iter().find_map(|a| c.attr(a)).and_then(|t| theme.font(t));
-                    // A theme reference wins over a literal name, as in Word.
-                    if let Some(font) = c.attr("w:asciiTheme").and_then(|t| theme.font(t)).or(named).or_else(themed) {
-                        p.font = Some(font);
-                    }
+/// Lay the character properties one `<w:rPr>` states over `f`: what it does not mention stays.
+pub fn chars(rpr: Node, theme: &Theme, f: &mut CharFmt) {
+    // Struck through once or twice is one property stated by two elements: either being on is enough.
+    let mut struck = false;
+    for c in rpr.children() {
+        match c.name() {
+            "w:rFonts" => {
+                // The font of Latin text. The fonts for complex and East Asian scripts are often
+                // set on their own (LibreOffice writes `w:cs=""`), and say nothing about it.
+                let named = ["w:ascii", "w:hAnsi"].iter().find_map(|a| c.attr(a)).filter(|f| !f.is_empty()).map(str::to_string);
+                let themed = || ["w:asciiTheme", "w:hAnsiTheme"].iter().find_map(|a| c.attr(a)).and_then(|t| theme.font(t));
+                // A theme reference wins over a literal name, as in Word.
+                if let Some(font) = c.attr("w:asciiTheme").and_then(|t| theme.font(t)).or(named).or_else(themed) {
+                    f.font = font;
                 }
-                // Half-points, unless a unit says otherwise.
-                "w:sz" => {
-                    p.size = match c.attr("w:val") {
-                        Some(v) if v.ends_with(|ch: char| ch.is_ascii_alphabetic()) => twips(c, "w:val").map(|t| (t / 10) as u32),
-                        _ => num(c, "w:val"),
-                    }
-                }
-                "w:b" => p.bold = Some(toggle(c)),
-                "w:i" => p.italic = Some(toggle(c)),
-                "w:u" => p.underline = Some(c.attr("w:val").filter(|v| *v != "none").unwrap_or("").to_string()),
-                "w:strike" | "w:dstrike" => p.strike = Some(toggle(c) || p.strike == Some(true)),
-                "w:color" => p.color = c.attr("w:val").map(colour),
-                "w:highlight" => p.highlight = Some(c.attr("w:val").filter(|v| *v != "none").unwrap_or("").to_string()),
-                "w:shd" => p.shading = Some(c.attr("w:fill").map(colour).unwrap_or_default()),
-                "w:vertAlign" => {
-                    p.vertical = Some(c.attr("w:val").filter(|v| matches!(*v, "superscript" | "subscript")).unwrap_or("").to_string())
-                }
-                "w:caps" => p.caps = Some(toggle(c)),
-                "w:smallCaps" => p.small_caps = Some(toggle(c)),
-                "w:vanish" => p.hidden = Some(toggle(c)),
-                _ => {}
             }
-        }
-        p
-    }
-
-    /// Lay `self` over `other`: what `self` mentions wins.
-    fn over(&self, other: &RPr) -> RPr {
-        macro_rules! pick {
-            ($($f:ident),*) => { RPr { $($f: self.$f.clone().or_else(|| other.$f.clone())),* } };
-        }
-        pick!(style, font, size, bold, italic, underline, strike, color, highlight, shading, vertical, caps, small_caps, hidden)
-    }
-
-    /// Apply to `f`. With `toggling`, on/off properties flip what is there
-    /// rather than replace it: that is how a character style meets a paragraph style.
-    pub fn apply(&self, f: &mut CharFmt, toggling: bool) {
-        macro_rules! set {
-            ($($field:ident),*) => { $(if let Some(v) = &self.$field { f.$field = v.clone(); })* };
-        }
-        macro_rules! flip {
-            ($($field:ident),*) => { $(if let Some(v) = self.$field { f.$field = if toggling { f.$field ^ v } else { v }; })* };
-        }
-        set!(font, size, underline, color, highlight, shading, vertical);
-        flip!(bold, italic, strike, caps, small_caps, hidden);
-    }
-
-    /// Nothing but (perhaps) a character style: no direct formatting.
-    pub fn only_style(&self) -> bool {
-        RPr { style: self.style.clone(), ..Default::default() } == *self
-    }
-}
-
-/// Paragraph properties as one `<w:pPr>` states them.
-#[derive(Default, Clone)]
-pub struct PPr {
-    pub style: Option<String>,
-    align: Option<String>,
-    indent_left: Option<i32>,
-    indent_right: Option<i32>,
-    first_line: Option<i32>,
-    space_before: Option<i32>,
-    space_after: Option<i32>,
-    line_spacing: Option<String>,
-    keep_with_next: Option<bool>,
-    page_break_before: Option<bool>,
-    outline: Option<Option<u8>>,
-    /// (numbering instance, level): either may be stated without the other.
-    pub num_id: Option<u32>,
-    pub level: Option<u8>,
-}
-
-impl PPr {
-    pub fn parse(n: Node) -> PPr {
-        let mut p = PPr::default();
-        for c in n.children() {
-            match c.name() {
-                "w:pStyle" => p.style = c.attr("w:val").map(str::to_string),
-                "w:jc" => {
-                    p.align = Some(
-                        match c.attr("w:val").unwrap_or("") {
-                            "center" => "center",
-                            "right" | "end" => "right",
-                            "both" | "distribute" => "justify",
-                            _ => "",
-                        }
-                        .to_string(),
-                    )
-                }
-                "w:ind" => {
-                    p.indent_left = twips(c, "w:left").or_else(|| twips(c, "w:start")).or(p.indent_left);
-                    p.indent_right = twips(c, "w:right").or_else(|| twips(c, "w:end")).or(p.indent_right);
-                    p.first_line = twips(c, "w:hanging").map(|h| -h).or_else(|| twips(c, "w:firstLine")).or(p.first_line);
-                }
-                "w:spacing" => {
-                    p.space_before = twips(c, "w:before").or(p.space_before);
-                    p.space_after = twips(c, "w:after").or(p.space_after);
-                    if let Some(line) = twips(c, "w:line") {
-                        p.line_spacing = Some(match c.attr("w:lineRule") {
-                            Some("exact") => format!("exactly {}", crate::doc_model::points(line)),
-                            Some("atLeast") => format!("at least {}", crate::doc_model::points(line)),
-                            _ if line == 240 => String::new(),
-                            _ => format!("{}×", (line as f64 / 240.0 * 100.0).round() / 100.0),
-                        });
-                    }
-                }
-                "w:keepNext" => p.keep_with_next = Some(toggle(c)),
-                "w:pageBreakBefore" => p.page_break_before = Some(toggle(c)),
-                "w:outlineLvl" => p.outline = Some(num::<u8>(c, "w:val").filter(|l| *l < 9).map(|l| l + 1)),
-                "w:numPr" => {
-                    p.num_id = c.child("w:numId").and_then(|x| num(x, "w:val")).or(p.num_id);
-                    p.level = c.child("w:ilvl").and_then(|x| num(x, "w:val")).or(p.level);
-                }
-                _ => {}
+            // Half-points, unless a unit says otherwise.
+            "w:sz" => {
+                let size = match c.attr("w:val") {
+                    Some(v) if v.ends_with(|ch: char| ch.is_ascii_alphabetic()) => twips(c, "w:val").map(|t| (t / 10) as u32),
+                    _ => num(c, "w:val"),
+                };
+                f.size = size.unwrap_or(f.size);
             }
+            "w:b" => f.bold = toggle(c),
+            "w:i" => f.italic = toggle(c),
+            "w:u" => f.underline = c.attr("w:val").filter(|v| *v != "none").unwrap_or("").to_string(),
+            "w:strike" | "w:dstrike" => {
+                struck |= toggle(c);
+                f.strike = struck;
+            }
+            "w:color" => {
+                if let Some(v) = c.attr("w:val") {
+                    f.color = colour(v);
+                }
+            }
+            "w:highlight" => f.highlight = c.attr("w:val").filter(|v| *v != "none").unwrap_or("").to_string(),
+            "w:shd" => f.shading = c.attr("w:fill").map(colour).unwrap_or_default(),
+            "w:vertAlign" => f.vertical = c.attr("w:val").filter(|v| matches!(*v, "superscript" | "subscript")).unwrap_or("").to_string(),
+            "w:caps" => f.caps = toggle(c),
+            "w:smallCaps" => f.small_caps = toggle(c),
+            "w:vanish" => f.hidden = toggle(c),
+            _ => {}
         }
-        p
-    }
-
-    fn over(&self, other: &PPr) -> PPr {
-        macro_rules! pick {
-            ($($f:ident),*) => { PPr { $($f: self.$f.clone().or_else(|| other.$f.clone())),* } };
-        }
-        pick!(
-            style,
-            align,
-            indent_left,
-            indent_right,
-            first_line,
-            space_before,
-            space_after,
-            line_spacing,
-            keep_with_next,
-            page_break_before,
-            outline,
-            num_id,
-            level
-        )
-    }
-
-    pub fn apply(&self, f: &mut ParaFmt) {
-        macro_rules! set {
-            ($($field:ident),*) => { $(if let Some(v) = &self.$field { f.$field = v.clone(); })* };
-        }
-        set!(
-            align,
-            indent_left,
-            indent_right,
-            first_line,
-            space_before,
-            space_after,
-            line_spacing,
-            keep_with_next,
-            page_break_before,
-            outline
-        );
     }
 }
 
-struct RawStyle {
-    name: String,
-    based_on: Option<String>,
-    rpr: RPr,
-    ppr: PPr,
+/// Lay the paragraph properties one `<w:pPr>` states over `f`: what it does not mention stays.
+pub fn para(ppr: Node, f: &mut ParaFmt) {
+    for c in ppr.children() {
+        match c.name() {
+            "w:jc" => {
+                f.align = match c.attr("w:val").unwrap_or("") {
+                    "center" => "center",
+                    "right" | "end" => "right",
+                    "both" | "distribute" => "justify",
+                    _ => "",
+                }
+                .to_string()
+            }
+            "w:ind" => {
+                f.indent_left = twips(c, "w:left").or_else(|| twips(c, "w:start")).unwrap_or(f.indent_left);
+                f.indent_right = twips(c, "w:right").or_else(|| twips(c, "w:end")).unwrap_or(f.indent_right);
+                f.first_line = twips(c, "w:hanging").map(|h| -h).or_else(|| twips(c, "w:firstLine")).unwrap_or(f.first_line);
+            }
+            "w:spacing" => {
+                f.space_before = twips(c, "w:before").unwrap_or(f.space_before);
+                f.space_after = twips(c, "w:after").unwrap_or(f.space_after);
+                if let Some(line) = twips(c, "w:line") {
+                    f.line_spacing = match c.attr("w:lineRule") {
+                        Some("exact") => format!("exactly {}", points(line)),
+                        Some("atLeast") => format!("at least {}", points(line)),
+                        _ if line == 240 => String::new(),
+                        _ => format!("{}×", (line as f64 / 240.0 * 100.0).round() / 100.0),
+                    };
+                }
+            }
+            "w:keepNext" => f.keep_with_next = toggle(c),
+            "w:pageBreakBefore" => f.page_break_before = toggle(c),
+            "w:outlineLvl" => f.outline = num::<u8>(c, "w:val").filter(|l| *l < 9).map(|l| l + 1),
+            _ => {}
+        }
+    }
 }
 
-/// A style with its whole `basedOn` chain folded in.
-#[derive(Clone, Default)]
+/// The numbering a `<w:pPr>` names, as (instance, level): either may be stated without the other.
+pub fn numbering(ppr: Node) -> (Option<u32>, Option<u8>) {
+    let mut out = (None, None);
+    for c in ppr.children_named("w:numPr") {
+        out.0 = c.child("w:numId").and_then(|x| num(x, "w:val")).or(out.0);
+        out.1 = c.child("w:ilvl").and_then(|x| num(x, "w:val")).or(out.1);
+    }
+    out
+}
+
+/// A style with its whole `basedOn` chain.
 pub struct Resolved {
     pub name: String,
-    /// Name of the style this one is based on.
+    /// Name and id of the style this one is based on.
     pub parent: Option<String>,
-    pub rpr: RPr,
-    pub ppr: PPr,
+    pub based_on: Option<String>,
+    /// The numbering the style puts its paragraphs in, see `numbering`.
+    pub num_id: Option<u32>,
+    pub level: Option<u8>,
+    /// The style's own element after those of the styles it is based on, furthest first.
+    chain: Vec<Tree>,
 }
 
-type Known = &'static [&'static str];
+impl Resolved {
+    /// Lay the style over `f` and, if it is to say anything about paragraphs, over `p`: what a style
+    /// states itself wins over what it inherits. With `toggling`, on/off properties flip what is
+    /// there rather than replace it: that is how a character style meets a paragraph style.
+    pub fn apply(&self, theme: &Theme, f: &mut CharFmt, mut p: Option<&mut ParaFmt>, toggling: bool) {
+        let switches = |f: &mut CharFmt| {
+            [&mut f.bold, &mut f.italic, &mut f.strike, &mut f.caps, &mut f.small_caps, &mut f.hidden].map(std::mem::take)
+        };
+        // To flip, the chain is laid over switches that are all off: the ones it leaves on are the ones to flip.
+        let was = if toggling { switches(f) } else { [false; 6] };
+        for style in &self.chain {
+            if let Some(rpr) = style.root().child("w:rPr") {
+                chars(rpr, theme, f);
+            }
+            if let (Some(ppr), Some(p)) = (style.root().child("w:pPr"), p.as_deref_mut()) {
+                para(ppr, p);
+            }
+        }
+        if toggling {
+            let flip = switches(f);
+            [f.bold, f.italic, f.strike, f.caps, f.small_caps, f.hidden] = std::array::from_fn(|i| was[i] ^ flip[i]);
+        }
+    }
+}
+
+/// Where a style is in the outline, and what has been made of it.
+struct Style {
+    at: u32,
+    paragraph: bool,
+    resolved: OnceLock<Option<Arc<Resolved>>>,
+}
 
 /// The styles of a document. A document defines many more styles than it uses
 /// (Word writes dozens), so the part is read in outline, and a style is parsed
@@ -298,16 +238,10 @@ type Known = &'static [&'static str];
 pub struct Styles {
     xml: Arc<Vec<u8>>,
     outline: dom::Outline,
-    known: Option<Known>,
     theme: Theme,
-    /// Where each style is in the tree, and whether it is a paragraph style.
-    by_id: HashMap<String, (u32, bool)>,
-    /// The styles asked for so far.
-    seen: Mutex<HashMap<u32, Arc<RawStyle>>>,
-    /// The same with what they inherit folded in.
-    resolved: Mutex<HashMap<u32, Arc<Resolved>>>,
-    default_rpr: RPr,
-    default_ppr: PPr,
+    by_id: HashMap<String, Style>,
+    /// The `<w:docDefaults>` element.
+    defaults: Option<Tree>,
     /// Id of the paragraph style applied when a paragraph names none.
     pub default_paragraph: Option<String>,
     /// Id of the table style applied when a table names none.
@@ -318,22 +252,14 @@ pub struct Styles {
 pub const DEFAULTS: &str = "(document defaults)";
 
 impl Styles {
-    /// Read the styles part. `skip` and `known` are for the tree builder (see `dom::Filter`).
-    pub fn parse(xml: &Arc<Vec<u8>>, theme: &Theme, skip: &[&str], known: Known) -> Result<Styles, String> {
-        let outline = dom::Outline::parse(xml, Filter { skip, known: Some(known) })?;
-        let mut s = Styles { xml: xml.clone(), known: Some(known), theme: theme.clone(), ..Default::default() };
+    /// Read the styles part, whose fonts `theme` names.
+    pub fn parse(xml: &Arc<Vec<u8>>, theme: &Theme) -> Result<Styles, String> {
+        // Latent styles are many and never read.
+        let outline = dom::Outline::parse(xml, Filter { skip: &["w:latentStyles"], known: Some(KNOWN) })?;
+        let mut s = Styles { xml: xml.clone(), theme: theme.clone(), ..Default::default() };
         for c in outline.root().children() {
             match c.name() {
-                "w:docDefaults" => {
-                    let Some(tree) = outline.open(xml, c.index(), Filter { skip: &[], known: s.known }) else { continue };
-                    let c = tree.root();
-                    if let Some(r) = c.find("w:rPrDefault").and_then(|d| d.child("w:rPr")) {
-                        s.default_rpr = RPr::parse(r, theme);
-                    }
-                    if let Some(p) = c.find("w:pPrDefault").and_then(|d| d.child("w:pPr")) {
-                        s.default_ppr = PPr::parse(p);
-                    }
-                }
+                "w:docDefaults" => s.defaults = outline.open(xml, c.index(), WHOLE),
                 "w:style" => {
                     let Some(id) = c.attr("w:styleId") else { continue };
                     let kind = c.attr("w:type");
@@ -344,7 +270,8 @@ impl Styles {
                             _ => {}
                         }
                     }
-                    s.by_id.insert(id.to_string(), (c.index(), kind == Some("paragraph")));
+                    let style = Style { at: c.index(), paragraph: kind == Some("paragraph"), resolved: OnceLock::new() };
+                    s.by_id.insert(id.to_string(), style);
                 }
                 _ => {}
             }
@@ -353,56 +280,37 @@ impl Styles {
         Ok(s)
     }
 
-    fn get(&self, id: &str) -> Option<Arc<RawStyle>> {
-        let &(at, _) = self.by_id.get(id)?;
-        let mut seen = self.seen.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(known) = seen.get(&at) {
-            return Some(known.clone());
-        }
-        let tree = self.outline.open(&self.xml, at, Filter { skip: &[], known: self.known })?;
-        let c = tree.root();
-        let style = Arc::new(RawStyle {
-            name: c.val("w:name").unwrap_or(id).to_string(),
-            based_on: c.val("w:basedOn").map(str::to_string),
-            rpr: c.child("w:rPr").map(|r| RPr::parse(r, &self.theme)).unwrap_or_default(),
-            ppr: c.child("w:pPr").map(PPr::parse).unwrap_or_default(),
-        });
-        seen.insert(at, style.clone());
-        Some(style)
-    }
-
     /// The style `id` with everything it inherits from the styles it is based on.
     pub fn resolve(&self, id: &str) -> Option<Arc<Resolved>> {
-        let at = self.by_id.get(id)?.0;
-        if let Some(known) = self.resolved.lock().unwrap_or_else(|e| e.into_inner()).get(&at) {
-            return Some(known.clone());
-        }
-        let first = self.get(id)?;
-        let mut out = Resolved {
-            name: first.name.clone(),
-            parent: first.based_on.as_ref().and_then(|p| self.get(p)).map(|p| p.name.clone()),
-            rpr: first.rpr.clone(),
-            ppr: first.ppr.clone(),
-        };
-        let mut next = first.based_on.clone();
-        // A chain longer than this is a cycle.
-        for _ in 0..32 {
-            let Some(parent) = next.as_deref().and_then(|p| self.get(p)) else { break };
-            out.rpr = out.rpr.over(&parent.rpr);
-            out.ppr = out.ppr.over(&parent.ppr);
-            next = parent.based_on.clone();
-        }
-        let out = Arc::new(out);
-        self.resolved.lock().unwrap_or_else(|e| e.into_inner()).insert(at, out.clone());
-        Some(out)
+        self.by_id.get(id)?.resolved.get_or_init(|| self.chain(id).map(Arc::new)).clone()
     }
 
-    pub fn parent_id(&self, id: &str) -> Option<String> {
-        self.get(id)?.based_on.clone()
+    fn chain(&self, id: &str) -> Option<Resolved> {
+        // The style and the ones it is based on, nearest first.
+        let mut chain: Vec<(String, Tree)> = Vec::new();
+        let mut next = Some(id.to_string());
+        // A chain longer than this is a cycle.
+        while chain.len() <= 32
+            && let Some(id) = next.take()
+            && let Some(tree) = self.by_id.get(&id).and_then(|s| self.outline.open(&self.xml, s.at, WHOLE))
+        {
+            next = tree.root().val("w:basedOn").map(str::to_string);
+            chain.push((id, tree));
+        }
+        let name = |(id, tree): &(String, Tree)| tree.root().val("w:name").unwrap_or(id).to_string();
+        let stated = chain.iter().filter_map(|(_, tree)| tree.root().child("w:pPr")).map(numbering);
+        Some(Resolved {
+            name: name(chain.first()?),
+            parent: chain.get(1).map(name),
+            based_on: chain[0].1.root().val("w:basedOn").map(str::to_string),
+            num_id: stated.clone().find_map(|n| n.0),
+            level: stated.clone().find_map(|n| n.1),
+            chain: chain.into_iter().rev().map(|(_, tree)| tree).collect(),
+        })
     }
 
     pub fn is_paragraph(&self, id: &str) -> bool {
-        self.by_id.get(id).is_some_and(|s| s.1)
+        self.by_id.get(id).is_some_and(|s| s.paragraph)
     }
 
     /// Whether `id` names a style at all.
@@ -413,11 +321,16 @@ impl Styles {
     /// Formatting of text and paragraphs that no style touches.
     pub fn defaults(&self) -> (CharFmt, ParaFmt) {
         // What the format prescribes when a file leaves the defaults out.
-        let mut chars = CharFmt { font: "Times New Roman".into(), size: 20, ..Default::default() };
-        self.default_rpr.apply(&mut chars, false);
-        let mut para = ParaFmt::default();
-        self.default_ppr.apply(&mut para);
-        (chars, para)
+        let mut f = (CharFmt { font: "Times New Roman".into(), size: 20, ..Default::default() }, ParaFmt::default());
+        if let Some(root) = self.defaults.as_ref().map(Tree::root) {
+            if let Some(rpr) = root.find("w:rPrDefault").and_then(|d| d.child("w:rPr")) {
+                chars(rpr, &self.theme, &mut f.0);
+            }
+            if let Some(ppr) = root.find("w:pPrDefault").and_then(|d| d.child("w:pPr")) {
+                para(ppr, &mut f.1);
+            }
+        }
+        f
     }
 }
 
@@ -436,15 +349,9 @@ struct Level {
 }
 
 #[derive(Default)]
-struct Abstract {
-    levels: Vec<Level>,
-    /// Numbering style that holds the real definition.
-    link: Option<String>,
-}
-
-#[derive(Default)]
 struct Lists {
-    abstracts: HashMap<String, Abstract>,
+    /// Abstract definition -> (its levels, the numbering style that holds the real definition).
+    abstracts: HashMap<String, (Vec<Level>, Option<String>)>,
     /// Numbering instance -> (abstract definition, level formats it overrides).
     nums: HashMap<u32, (String, Vec<Level>)>,
 }
@@ -454,7 +361,6 @@ struct Lists {
 #[derive(Default)]
 pub struct Numbering {
     xml: Arc<Vec<u8>>,
-    known: Option<Known>,
     lists: OnceLock<Lists>,
 }
 
@@ -467,66 +373,53 @@ fn level(n: Node) -> Option<Level> {
 }
 
 impl Numbering {
-    pub fn new(xml: &Arc<Vec<u8>>, known: Known) -> Result<Numbering, String> {
+    pub fn new(xml: &Arc<Vec<u8>>) -> Result<Numbering, String> {
         // Well formed or an error, whether or not anything is numbered.
         dom::check(xml)?;
-        Ok(Numbering { xml: xml.clone(), known: Some(known), lists: OnceLock::new() })
+        Ok(Numbering { xml: xml.clone(), lists: OnceLock::new() })
     }
 
     fn lists(&self) -> &Lists {
         self.lists.get_or_init(|| {
+            let mut out = Lists::default();
             // A part that does not parse numbers nothing.
-            let Ok(tree) = dom::parse_with(&self.xml, Filter { skip: &[], known: self.known }) else { return Lists::default() };
-            Self::parse(tree.root())
-        })
-    }
-
-    fn parse(root: Node) -> Lists {
-        let mut out = Lists::default();
-        for c in root.children() {
-            match c.name() {
-                "w:abstractNum" => {
-                    let Some(id) = c.attr("w:abstractNumId") else { continue };
-                    let a = Abstract {
-                        levels: c.children_named("w:lvl").filter_map(level).collect(),
-                        link: c.val("w:numStyleLink").map(str::to_string),
-                    };
-                    out.abstracts.insert(id.to_string(), a);
+            let Ok(tree) = dom::parse_with(&self.xml, WHOLE) else { return out };
+            for c in tree.root().children() {
+                match c.name() {
+                    "w:abstractNum" => {
+                        let Some(id) = c.attr("w:abstractNumId") else { continue };
+                        let levels = c.children_named("w:lvl").filter_map(level).collect();
+                        out.abstracts.insert(id.to_string(), (levels, c.val("w:numStyleLink").map(str::to_string)));
+                    }
+                    "w:num" => {
+                        let (Some(id), Some(a)) = (num(c, "w:numId"), c.val("w:abstractNumId")) else { continue };
+                        let overrides = c.children_named("w:lvlOverride").filter_map(|o| o.child("w:lvl")).filter_map(level).collect();
+                        out.nums.insert(id, (a.to_string(), overrides));
+                    }
+                    _ => {}
                 }
-                "w:num" => {
-                    let (Some(id), Some(a)) = (num(c, "w:numId"), c.val("w:abstractNumId")) else { continue };
-                    let overrides = c.children_named("w:lvlOverride").filter_map(|o| o.child("w:lvl")).filter_map(level).collect();
-                    out.nums.insert(id, (a.to_string(), overrides));
-                }
-                _ => {}
             }
-        }
-        out
-    }
-
-    fn definition<'a>(&'a self, num_id: u32, styles: &Styles) -> Option<(&'a Abstract, &'a [Level])> {
-        let lists = self.lists();
-        let (abs, overrides) = lists.nums.get(&num_id)?;
-        let mut a = lists.abstracts.get(abs)?;
-        // A definition may only point at a numbering style, whose own numbering holds the levels.
-        if a.levels.is_empty()
-            && let Some(linked) = a.link.as_ref().and_then(|s| styles.resolve(s)).and_then(|s| s.ppr.num_id)
-            && let Some((target, _)) = lists.nums.get(&linked)
-        {
-            a = lists.abstracts.get(target)?;
-        }
-        Some((a, overrides))
+            out
+        })
     }
 
     /// The list a paragraph is in, given its numbering instance, the level it
     /// states (if any) and its paragraph style.
     pub fn list(&self, num_id: Option<u32>, ilvl: Option<u8>, style_id: Option<&str>, styles: &Styles) -> Option<List> {
         let num_id = num_id.filter(|n| *n != 0)?;
-        let (a, overrides) = self.definition(num_id, styles)?;
+        let lists = self.lists();
+        let (abs, overrides) = lists.nums.get(&num_id)?;
+        let (mut levels, link) = lists.abstracts.get(abs).map(|a| (&a.0, a.1.as_deref()))?;
+        // A definition may only point at a numbering style, whose own numbering holds the levels.
+        if levels.is_empty()
+            && let Some(linked) = link.and_then(|s| styles.resolve(s)).and_then(|s| s.num_id)
+            && let Some((target, _)) = lists.nums.get(&linked)
+        {
+            levels = &lists.abstracts.get(target)?.0;
+        }
         let ilvl =
-            ilvl.or_else(|| style_id.and_then(|s| a.levels.iter().find(|l| l.style.as_deref() == Some(s))).map(|l| l.ilvl)).unwrap_or(0);
-        let format = overrides.iter().chain(&a.levels).find(|l| l.ilvl == ilvl).map(|l| l.format.as_str()).unwrap_or("decimal").to_string();
-        let kind = match format.as_str() {
+            ilvl.or_else(|| style_id.and_then(|s| levels.iter().find(|l| l.style.as_deref() == Some(s))).map(|l| l.ilvl)).unwrap_or(0);
+        let kind = match overrides.iter().chain(levels).find(|l| l.ilvl == ilvl).map_or("decimal", |l| l.format.as_str()) {
             "none" => return None,
             "bullet" => ListKind::Bullet,
             _ => ListKind::Numbered,

@@ -60,6 +60,17 @@ impl Story {
         let at = self.sections.partition_point(|(start, _)| *start <= i);
         at.checked_sub(1).map(|k| self.sections[k].1.as_str())
     }
+
+    /// Ordinal of each block among the blocks of its kind, 1-based: what `Block::addr` takes.
+    pub fn numbers(&self) -> Vec<usize> {
+        let mut seen = [0; 3];
+        let number = |b: &Block| {
+            let count = &mut seen[b.kind().0];
+            *count += 1;
+            *count
+        };
+        self.blocks.iter().map(number).collect()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -67,6 +78,22 @@ pub enum Block {
     Paragraph(Paragraph),
     Table(Table),
     Image(Image),
+}
+
+impl Block {
+    /// Index of the kind of block, and what its addresses start with.
+    fn kind(&self) -> (usize, &'static str) {
+        match self {
+            Block::Paragraph(_) => (0, "¶"),
+            Block::Table(_) => (1, "table "),
+            Block::Image(_) => (2, "image "),
+        }
+    }
+
+    /// `¶3`, `table 1`, `image 2`.
+    pub fn addr(&self, number: usize) -> String {
+        format!("{}{number}", self.kind().1)
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -128,25 +155,41 @@ pub fn points(twips: i32) -> String {
     if pt == pt.trunc() { format!("{}pt", pt as i64) } else { format!("{}pt", (pt * 100.0).round() / 100.0) }
 }
 
+/// `1 row`, `3 rows`.
+pub fn plural(n: usize, word: &str) -> String {
+    format!("{n} {word}{}", if n == 1 { "" } else { "s" })
+}
+
+type Props = Vec<(&'static str, String)>;
+
 /// Property-level differences between two property lists: (prop, old, new).
-fn changed(a: Vec<(&'static str, String)>, b: Vec<(&'static str, String)>) -> Vec<(&'static str, String, String)> {
+fn changed(a: Props, b: Props) -> Vec<(&'static str, String, String)> {
     a.into_iter().zip(b).filter(|(x, y)| x.1 != y.1).map(|(x, y)| (x.0, x.1, y.1)).collect()
 }
 
-fn brief(changes: Vec<(&'static str, String, String)>) -> Vec<String> {
-    changes
-        .into_iter()
-        .map(|(prop, _, new)| match new.as_str() {
+/// Formatting that can be spelled out property by property, which is how it is compared and described.
+pub trait Fmt: PartialEq {
+    /// All properties as display strings, in a fixed order.
+    fn props(&self) -> Props;
+
+    fn diff(&self, other: &Self) -> Vec<(&'static str, String, String)> {
+        // Nearly always the two are the same: no need to spell out every property to find that out.
+        if self == other { Vec::new() } else { changed(self.props(), other.props()) }
+    }
+
+    /// How this formatting differs from `base`, e.g. `bold, color=FF0000`.
+    fn brief(&self, base: &Self) -> String {
+        let said = |(prop, _, new): (&str, String, String)| match new.as_str() {
             "on" => prop.to_string(),
             "off" => format!("no-{prop}"),
             _ => format!("{prop}={new}"),
-        })
-        .collect()
+        };
+        base.diff(self).into_iter().map(said).collect::<Vec<_>>().join(", ")
+    }
 }
 
-impl CharFmt {
-    /// All properties as display strings, in a fixed order.
-    pub fn props(&self) -> Vec<(&'static str, String)> {
+impl Fmt for CharFmt {
+    fn props(&self) -> Props {
         let size = if self.size == 0 {
             "default".to_string()
         } else if self.size.is_multiple_of(2) {
@@ -171,19 +214,6 @@ impl CharFmt {
             ("link", or(&self.link, "none")),
         ]
     }
-
-    pub fn diff(&self, other: &CharFmt) -> Vec<(&'static str, String, String)> {
-        // Nearly always the two are the same: no need to spell out every property to find that out.
-        if self == other {
-            return Vec::new();
-        }
-        changed(self.props(), other.props())
-    }
-
-    /// How this formatting differs from `base`, e.g. `bold, color=FF0000`.
-    pub fn brief(&self, base: &CharFmt) -> String {
-        brief(base.diff(self)).join(", ")
-    }
 }
 
 /// Effective paragraph formatting. Lengths are in twentieths of a point.
@@ -205,8 +235,8 @@ pub struct ParaFmt {
     pub outline: Option<u8>,
 }
 
-impl ParaFmt {
-    pub fn props(&self) -> Vec<(&'static str, String)> {
+impl Fmt for ParaFmt {
+    fn props(&self) -> Props {
         vec![
             ("align", or(&self.align, "left")),
             ("indent-left", points(self.indent_left)),
@@ -219,17 +249,6 @@ impl ParaFmt {
             ("page-break-before", onoff(self.page_break_before)),
             ("outline-level", self.outline.map_or("none".to_string(), |l| l.to_string())),
         ]
-    }
-
-    pub fn diff(&self, other: &ParaFmt) -> Vec<(&'static str, String, String)> {
-        if self == other {
-            return Vec::new();
-        }
-        changed(self.props(), other.props())
-    }
-
-    pub fn brief(&self, base: &ParaFmt) -> String {
-        brief(base.diff(self)).join(", ")
     }
 }
 
@@ -306,6 +325,11 @@ impl Cell {
 impl Table {
     pub fn columns(&self) -> usize {
         self.rows.iter().filter_map(|r| r.last().map(|c| c.col + c.span.max(1))).max().unwrap_or(0)
+    }
+
+    /// `3 rows × 2 columns`.
+    pub fn dimensions(&self) -> String {
+        format!("{} × {}", plural(self.rows.len(), "row"), plural(self.columns(), "column"))
     }
 
     /// The cell starting at grid column `col` of row `row`.

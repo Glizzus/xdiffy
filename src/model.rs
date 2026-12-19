@@ -197,15 +197,12 @@ impl Style {
 
     /// Compact description of how this style differs from `base`.
     pub fn brief(&self, base: &Style) -> String {
-        let mut parts = Vec::new();
-        for (prop, _, new) in base.diff(self) {
-            match new.as_str() {
-                "on" => parts.push(prop.to_string()),
-                "off" => parts.push(format!("no-{prop}")),
-                _ => parts.push(format!("{prop}={new}")),
-            }
-        }
-        parts.join(", ")
+        let part = |(prop, _, new): (&str, String, String)| match new.as_str() {
+            "on" => prop.to_string(),
+            "off" => format!("no-{prop}"),
+            _ => format!("{prop}={new}"),
+        };
+        base.diff(self).into_iter().map(part).collect::<Vec<_>>().join(", ")
     }
 }
 
@@ -215,8 +212,7 @@ fn num_str(n: f64) -> String {
 
 /// Round to 2 decimals for display/comparison of widths and heights.
 pub fn dim_str(n: f64) -> String {
-    let r = (n * 100.0).round() / 100.0;
-    num_str(r)
+    num_str((n * 100.0).round() / 100.0)
 }
 
 fn civil_from_days(z: i64) -> (i64, u32, u32) {
@@ -233,7 +229,7 @@ fn civil_from_days(z: i64) -> (i64, u32, u32) {
 }
 
 /// Render an Excel serial date as ISO text.
-pub fn serial_to_iso(serial: f64, date1904: bool) -> Option<String> {
+fn serial_to_iso(serial: f64, date1904: bool) -> Option<String> {
     if !(0.0..2_958_466.0).contains(&serial) {
         return None;
     }
@@ -277,7 +273,7 @@ pub fn quote(s: &str) -> String {
 }
 
 /// Literal, unambiguous rendering of a value: text is quoted, numbers are bare.
-pub fn value_literal(v: &Value, style: &Style, date1904: bool) -> String {
+fn value_literal(v: &Value, style: &Style, date1904: bool) -> String {
     match v {
         Value::Empty => String::new(),
         Value::Text(s) => quote(s),

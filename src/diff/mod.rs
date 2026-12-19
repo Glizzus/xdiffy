@@ -5,7 +5,7 @@ pub mod doc;
 use crate::a1::{MAX_COL, MAX_ROW, Range, cell_name, coalesce, col_name, runs};
 use crate::align::{Alignment, align};
 use crate::formula;
-use crate::model::{Cell, Sheet, Value, Workbook, cell_literal, dim_str, quote};
+use crate::model::{Cell, ColSpan, RowProps, Rule, Sheet, Value, Workbook, cell_literal, dim_str, quote};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::hash::{Hash, Hasher};
@@ -39,16 +39,30 @@ pub enum Kind {
     Modified,
 }
 
-#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+impl Kind {
+    /// What became of something, given whether the old side and the new side have it.
+    fn of(old: bool, new: bool) -> Kind {
+        if !old {
+            Kind::Added
+        } else if !new {
+            Kind::Removed
+        } else {
+            Kind::Modified
+        }
+    }
+}
+
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum SheetStatus {
     Added,
     Removed,
     Renamed,
+    #[default]
     Modified,
 }
 
-#[derive(Serialize, Debug, Clone)]
+#[derive(Serialize, Debug, Clone, Default)]
 pub struct CellChange {
     pub kind: Kind,
     /// Address in the new workbook (old address for removed cells of removed rows).
@@ -111,7 +125,7 @@ pub struct Change {
     pub note: Option<String>,
 }
 
-#[derive(Serialize, Debug, Clone)]
+#[derive(Serialize, Debug, Clone, Default)]
 pub struct SheetDiff {
     pub name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -128,25 +142,12 @@ pub struct SheetDiff {
     pub cells: Vec<CellChange>,
     pub styles: Vec<StyleChange>,
     pub layout: Vec<Change>,
+    /// How many rows were inserted, rows deleted, columns inserted and columns deleted: the summary counts them.
+    #[serde(skip)]
+    moved: [usize; 4],
 }
 
 impl SheetDiff {
-    fn new(name: &str, status: SheetStatus) -> Self {
-        SheetDiff {
-            name: name.to_string(),
-            old_name: None,
-            status,
-            rows_inserted: vec![],
-            rows_deleted: vec![],
-            cols_inserted: vec![],
-            cols_deleted: vec![],
-            lines: vec![],
-            cells: vec![],
-            styles: vec![],
-            layout: vec![],
-        }
-    }
-
     pub fn is_empty(&self) -> bool {
         self.status == SheetStatus::Modified
             && self.rows_inserted.is_empty()
@@ -294,17 +295,19 @@ impl<'a> View<'a> {
     }
 }
 
-fn bag_similarity(a: &[u64], b: &[u64]) -> f32 {
+/// How much of the longer of two lists the other shares with it. Both are
+/// sorted by `key`; items under the same key count when they are equal.
+fn similarity<T: PartialEq, K: Ord>(a: &[T], b: &[T], key: impl Fn(&T) -> K) -> f32 {
     if a.is_empty() || b.is_empty() {
         return 0.0;
     }
     let (mut i, mut j, mut common) = (0, 0, 0usize);
     while i < a.len() && j < b.len() {
-        match a[i].cmp(&b[j]) {
+        match key(&a[i]).cmp(&key(&b[j])) {
             std::cmp::Ordering::Less => i += 1,
             std::cmp::Ordering::Greater => j += 1,
             std::cmp::Ordering::Equal => {
-                common += 1;
+                common += (a[i] == b[j]) as usize;
                 i += 1;
                 j += 1;
             }
@@ -331,47 +334,31 @@ impl AxisMap {
         }
         AxisMap { fwd, back }
     }
-    fn na(&self) -> u32 {
-        self.fwd.len() as u32 - 1
+    /// Where line `i` of the old sheet went (`forward`), or where line `i` of
+    /// the new one came from. Beyond the aligned extent, indices shift rigidly.
+    fn map(&self, forward: bool, i: u32) -> Option<u32> {
+        let (from, to) = if forward { (&self.fwd, &self.back) } else { (&self.back, &self.fwd) };
+        match from.get(i as usize) {
+            Some(&partner) => (partner != 0).then_some(partner),
+            None => Some(i - from.len() as u32 + to.len() as u32),
+        }
     }
-    fn nb(&self) -> u32 {
-        self.back.len() as u32 - 1
+    /// Where line `i` of the old sheet (`old_side`) or of the new one sits in
+    /// the new sheet; None if the other side has no such line.
+    fn new_pos(&self, old_side: bool, i: u32) -> Option<u32> {
+        self.map(old_side, i).map(|partner| if old_side { partner } else { i })
     }
-    /// old index -> new index. Beyond the aligned extent, indices shift rigidly.
-    fn to_new(&self, i: u32) -> Option<u32> {
-        if i <= self.na() { Some(self.fwd[i as usize]).filter(|&v| v != 0) } else { Some(i - self.na() + self.nb()) }
-    }
-    fn to_old(&self, j: u32) -> Option<u32> {
-        if j <= self.nb() { Some(self.back[j as usize]).filter(|&v| v != 0) } else { Some(j - self.nb() + self.na()) }
-    }
-    fn deleted(&self) -> Vec<u32> {
-        (1..=self.na()).filter(|&i| self.fwd[i as usize] == 0).collect()
-    }
-    fn inserted(&self) -> Vec<u32> {
-        (1..=self.nb()).filter(|&j| self.back[j as usize] == 0).collect()
+    /// The lines of one side (`fwd` or `back`) without a partner on the other.
+    fn unmatched(side: &[u32]) -> Vec<u32> {
+        (1..side.len() as u32).filter(|&i| side[i as usize] == 0).collect()
     }
     /// Map an inclusive old span to the new axis; None if nothing survives.
     fn span(&self, lo: u32, hi: u32, max: u32) -> Option<(u32, u32)> {
         if lo == 1 && hi >= max {
             return Some((lo, hi));
         }
-        let mut a = lo;
-        let start = loop {
-            if a > hi {
-                return None;
-            }
-            if let Some(v) = self.to_new(a) {
-                break v;
-            }
-            a += 1;
-        };
-        let mut z = hi;
-        let end = loop {
-            if let Some(v) = self.to_new(z) {
-                break v;
-            }
-            z -= 1; // terminates: `a` maps and a <= z
-        };
+        let start = (lo..=hi).find_map(|i| self.map(true, i))?;
+        let end = (lo..=hi).rev().find_map(|i| self.map(true, i))?;
         Some((start.min(max), end.min(max)))
     }
 }
@@ -383,14 +370,13 @@ struct Maps {
     identity: bool,
 }
 
-fn make_maps(rows: AxisMap, cols: AxisMap) -> Maps {
-    let same =
-        |m: &AxisMap| m.fwd.iter().enumerate().all(|(i, &v)| v as usize == i) && m.back.iter().enumerate().all(|(i, &v)| v as usize == i);
-    let identity = same(&rows) && same(&cols);
-    Maps { rows, cols, identity }
-}
-
 impl Maps {
+    fn new(rows: &Alignment, cols: &Alignment) -> Maps {
+        let (rows, cols) = (AxisMap::from(rows), AxisMap::from(cols));
+        let same = |v: &[u32]| v.iter().enumerate().all(|(i, &v)| v as usize == i);
+        let identity = [&rows, &cols].iter().all(|m| same(&m.fwd) && same(&m.back));
+        Maps { rows, cols, identity }
+    }
     fn range(&self, r: Range) -> Option<Range> {
         let (r1, r2) = self.rows.span(r.r1, r.r2, MAX_ROW)?;
         let (c1, c2) = self.cols.span(r.c1, r.c2, MAX_COL)?;
@@ -412,15 +398,15 @@ fn build_maps(va: &View, vb: &View, do_align: bool) -> Maps {
     if !do_align {
         // Same address on both sides, everywhere.
         let (r, c) = (va.nrows.min(vb.nrows), va.ncols.min(vb.ncols));
-        return make_maps(AxisMap::from(&Alignment::identity(r, r)), AxisMap::from(&Alignment::identity(c, c)));
+        return Maps::new(&Alignment::identity(r, r), &Alignment::identity(c, c));
     }
-    let row_al = align(&va.row_hash, &vb.row_hash, Some((&va.row_key, &vb.row_key)), &|i, j| {
+    let mut row_al = align(&va.row_hash, &vb.row_hash, Some((&va.row_key, &vb.row_key)), &|i, j| {
         // A blank row may become a filled one (a cell typed into it), but two
         // rows that both have content are the better pair.
         if va.row_hash[i] == 0 || vb.row_hash[j] == 0 {
             return Some(0.02);
         }
-        Some(0.05 + bag_similarity(&va.row_bag(i), &vb.row_bag(j)))
+        Some(0.05 + similarity(&va.row_bag(i), &vb.row_bag(j), |&h| h))
     });
 
     // Columns are compared on (a sample of) the paired rows.
@@ -435,7 +421,7 @@ fn build_maps(va: &View, vb: &View, do_align: bool) -> Maps {
         let step = anchors.len().div_ceil(2000);
         anchors = anchors.into_iter().step_by(step).collect();
     }
-    let col_al = if anchors.is_empty() {
+    let mut col_al = if anchors.is_empty() {
         Alignment::identity(va.ncols, vb.ncols)
     } else {
         let column_sigs = |v: &View, side_a: bool| -> Vec<Vec<(u32, u64)>> {
@@ -464,25 +450,11 @@ fn build_maps(va: &View, vb: &View, do_align: bool) -> Maps {
             if x.is_empty() || y.is_empty() {
                 return (x.is_empty() && y.is_empty()).then_some(0.01);
             }
-            let (mut p, mut q, mut common) = (0, 0, 0usize);
-            while p < x.len() && q < y.len() {
-                match x[p].0.cmp(&y[q].0) {
-                    std::cmp::Ordering::Less => p += 1,
-                    std::cmp::Ordering::Greater => q += 1,
-                    std::cmp::Ordering::Equal => {
-                        common += (x[p].1 == y[q].1) as usize;
-                        p += 1;
-                        q += 1;
-                    }
-                }
-            }
-            Some(0.01 + common as f32 / x.len().max(y.len()) as f32)
+            Some(0.01 + similarity(x, y, |&(anchor, _)| anchor))
         })
     };
     // A stray cell past the old extent reads better as "cell added" than as
     // "row/column inserted": drop trailing unmatched lines that are nearly empty.
-    let mut row_al = row_al;
-    let mut col_al = col_al;
     let col_counts = |v: &View| {
         let mut n = vec![0usize; v.ncols];
         for (c, &h) in v.sheet.cells.iter().zip(&v.hashes) {
@@ -505,15 +477,21 @@ fn build_maps(va: &View, vb: &View, do_align: bool) -> Maps {
     trim(&mut row_al.b_to_a, &|| row_counts(vb));
     trim(&mut col_al.a_to_b, &|| col_counts(va));
     trim(&mut col_al.b_to_a, &|| col_counts(vb));
-    make_maps(AxisMap::from(&row_al), AxisMap::from(&col_al))
+    Maps::new(&row_al, &col_al)
 }
 
-fn collapse_rows(v: &[u32]) -> Vec<String> {
-    runs(v).into_iter().map(|(a, b)| if a == b { a.to_string() } else { format!("{a}-{b}") }).collect()
+/// Label of the lines `a..=b` of an axis: `3`, `3-5`, `C`, `C:E`.
+fn span_label(by_col: bool, a: u32, b: u32) -> String {
+    match (by_col, a == b) {
+        (true, true) => col_name(a),
+        (true, false) => format!("{}:{}", col_name(a), col_name(b)),
+        (false, true) => a.to_string(),
+        (false, false) => format!("{a}-{b}"),
+    }
 }
 
-fn collapse_cols(v: &[u32]) -> Vec<String> {
-    runs(v).into_iter().map(|(a, b)| if a == b { col_name(a) } else { format!("{}:{}", col_name(a), col_name(b)) }).collect()
+fn collapse(v: &[u32], by_col: bool) -> Vec<String> {
+    runs(v).into_iter().map(|(a, b)| span_label(by_col, a, b)).collect()
 }
 
 /// Group content cells into row (or column) lines.
@@ -528,21 +506,14 @@ fn lines_of(cells: &[&Cell], wb: &Workbook, kind: Kind, by_col: bool, opt: &Opti
             .push(CellLit { addr: cell_name(c.row, c.col), value: cell_literal(c, wb, opt.cached_values) });
     }
     map.into_iter()
-        .map(|(k, cells)| Line {
-            kind,
-            axis: if by_col { "column" } else { "row" },
-            label: if by_col { col_name(k) } else { k.to_string() },
-            cells,
-        })
+        .map(|(k, cells)| Line { kind, axis: if by_col { "column" } else { "row" }, label: span_label(by_col, k, k), cells })
         .collect()
 }
 
 fn whole_sheet(s: &Sheet, wb: &Workbook, status: SheetStatus, opt: &Options) -> SheetDiff {
-    let mut d = SheetDiff::new(&s.name, status);
     let kind = if status == SheetStatus::Added { Kind::Added } else { Kind::Removed };
     let cells: Vec<&Cell> = s.cells.iter().collect();
-    d.lines = lines_of(&cells, wb, kind, false, opt);
-    d
+    SheetDiff { name: s.name.clone(), status, lines: lines_of(&cells, wb, kind, false, opt), ..Default::default() }
 }
 
 /// One distinct set of property changes and the cells it applies to.
@@ -551,6 +522,7 @@ type StyleGroup = (Vec<PropChange>, Vec<(u32, u32)>);
 /// Old style, new style, old rich-text hash, new rich-text hash.
 type StylePair = (u32, u32, u32, u32);
 
+#[derive(Default)]
 struct StyleGroups {
     /// The previous lookup: neighbouring cells mostly repeat it.
     last: Option<(StylePair, Option<usize>)>,
@@ -626,7 +598,7 @@ impl Shifts<'_> {
         };
         let Some(m) = maps else { return Some(i) };
         let axis_map = if axis == formula::Axis::Row { &m.rows } else { &m.cols };
-        if forward { axis_map.to_new(i) } else { axis_map.to_old(i) }
+        axis_map.map(forward, i)
     }
 
     /// `f` as a spreadsheet app would have rewritten it, for a formula living on the sheet with `own` maps.
@@ -650,126 +622,87 @@ impl Shifts<'_> {
     }
 }
 
+/// The next cell from `*i` on whose row and column both exist on the other
+/// side, as its address in the new sheet. Cells passed over on the way are
+/// collected in `gone`: those of a lost row, then those of a lost column.
+fn next_kept<'c>(cells: &'c [Cell], i: &mut usize, maps: &Maps, old_side: bool, gone: &mut [Vec<&'c Cell>; 2]) -> Option<(u32, u32)> {
+    loop {
+        let c = cells.get(*i)?;
+        match (maps.rows.new_pos(old_side, c.row), maps.cols.new_pos(old_side, c.col)) {
+            (Some(row), Some(col)) => return Some((row, col)),
+            (None, _) => gone[0].push(c),
+            (_, None) => gone[1].push(c),
+        }
+        *i += 1;
+    }
+}
+
+/// Stands in for the cell that one side does not have.
+static BLANK: Cell = Cell { row: 0, col: 0, value: Value::Empty, formula: None, style: 0, rich: 0 };
+
 fn diff_sheet(p: &Prepared, wa: &Workbook, wb: &Workbook, shifts: &Shifts, opt: &Options) -> SheetDiff {
     let (a, b, va, vb, maps) = (p.old, p.new, &p.va, &p.vb, &p.maps);
-    let mut d = SheetDiff::new(&b.name, SheetStatus::Modified);
+    let mut d = SheetDiff { name: b.name.clone(), ..Default::default() };
 
-    let (rows_del, rows_ins) = (maps.rows.deleted(), maps.rows.inserted());
-    let (cols_del, cols_ins) = (maps.cols.deleted(), maps.cols.inserted());
-    d.rows_deleted = collapse_rows(&rows_del);
-    d.rows_inserted = collapse_rows(&rows_ins);
-    d.cols_deleted = collapse_cols(&cols_del);
-    d.cols_inserted = collapse_cols(&cols_ins);
+    let (rows_del, rows_ins) = (AxisMap::unmatched(&maps.rows.fwd), AxisMap::unmatched(&maps.rows.back));
+    let (cols_del, cols_ins) = (AxisMap::unmatched(&maps.cols.fwd), AxisMap::unmatched(&maps.cols.back));
+    d.rows_deleted = collapse(&rows_del, false);
+    d.rows_inserted = collapse(&rows_ins, false);
+    d.cols_deleted = collapse(&cols_del, true);
+    d.cols_inserted = collapse(&cols_ins, true);
+    d.moved = [rows_ins.len(), rows_del.len(), cols_ins.len(), cols_del.len()];
 
-    let mut styles = StyleGroups { last: None, cache: HashMap::new(), index: HashMap::new(), groups: Vec::new() };
-    let (mut del_row_cells, mut del_col_cells): (Vec<&Cell>, Vec<&Cell>) = (vec![], vec![]);
-    let (mut ins_row_cells, mut ins_col_cells): (Vec<&Cell>, Vec<&Cell>) = (vec![], vec![]);
-
+    let mut styles = StyleGroups::default();
+    let (mut gone_old, mut gone_new): ([Vec<&Cell>; 2], [Vec<&Cell>; 2]) = Default::default();
     let (ca, cb) = (&a.cells, &b.cells);
     let (mut i, mut j) = (0usize, 0usize);
     let lit = |c: &Cell, w: &Workbook| cell_literal(c, w, opt.cached_values);
     loop {
-        // Next old cell that survives, expressed in new coordinates.
-        let ka = loop {
-            let Some(c) = ca.get(i) else { break None };
-            match (maps.rows.to_new(c.row), maps.cols.to_new(c.col)) {
-                (Some(r), Some(col)) => break Some((r, col)),
-                (None, _) => del_row_cells.push(c),
-                (_, None) => del_col_cells.push(c),
-            }
-            i += 1;
-        };
-        let kb = loop {
-            let Some(c) = cb.get(j) else { break None };
-            match (maps.rows.to_old(c.row), maps.cols.to_old(c.col)) {
-                (Some(_), Some(_)) => break Some((c.row, c.col)),
-                (None, _) => ins_row_cells.push(c),
-                (_, None) => ins_col_cells.push(c),
-            }
-            j += 1;
-        };
-        match (ka, kb) {
+        // Walk both sides in the order of the new sheet's addresses.
+        let ka = next_kept(ca, &mut i, maps, true, &mut gone_old);
+        let kb = next_kept(cb, &mut j, maps, false, &mut gone_new);
+        let (at, in_old, in_new) = match (ka, kb) {
             (None, None) => break,
-            (Some(x), Some(y)) if x == y => {
-                let (oc, nc) = (&ca[i], &cb[j]);
-                let moved = (oc.row, oc.col) != x;
-                let same_content = match (&oc.formula, &nc.formula) {
-                    // Formulas are equal when the old one, adjusted for inserted/deleted
-                    // rows and columns the way a spreadsheet app would, gives the new one.
-                    (Some(fa), Some(fb)) => shifts.same_formula(maps, fa, fb),
-                    (None, None) => va.hashes[i] == vb.hashes[j],
-                    _ => false,
-                };
-                let same = same_content && (!opt.cached_values || oc.value == nc.value);
-                if !same {
-                    let (o, n) = (oc.has_content(), nc.has_content());
-                    let stale = oc.formula.is_some() && oc.formula == nc.formula && !same_content;
-                    d.cells.push(CellChange {
-                        kind: if !o {
-                            Kind::Added
-                        } else if !n {
-                            Kind::Removed
-                        } else {
-                            Kind::Modified
-                        },
-                        addr: cell_name(x.0, x.1),
-                        old_addr: (moved && o).then(|| cell_name(oc.row, oc.col)),
-                        old: o.then(|| lit(oc, wa)),
-                        new: n.then(|| lit(nc, wb)),
-                        note: stale
-                            .then(|| "text unchanged, but its references were not adjusted for the shifted rows/columns".to_string()),
-                    });
-                }
-                if opt.styles {
-                    let rich = if same { (oc.rich, nc.rich) } else { (0, 0) };
-                    styles.record(wa, wb, oc.style, nc.style, rich, x);
-                }
-                i += 1;
-                j += 1;
-            }
-            (Some(x), y) if y.is_none_or(|y| x < y) => {
-                let oc = &ca[i];
-                if oc.has_content() {
-                    let moved = (oc.row, oc.col) != x;
-                    d.cells.push(CellChange {
-                        kind: Kind::Removed,
-                        addr: cell_name(x.0, x.1),
-                        old_addr: moved.then(|| cell_name(oc.row, oc.col)),
-                        old: Some(lit(oc, wa)),
-                        new: None,
-                        note: None,
-                    });
-                }
-                if opt.styles {
-                    styles.record(wa, wb, oc.style, 0, (0, 0), x);
-                }
-                i += 1;
-            }
-            (_, Some(y)) => {
-                let nc = &cb[j];
-                if nc.has_content() {
-                    d.cells.push(CellChange {
-                        kind: Kind::Added,
-                        addr: cell_name(y.0, y.1),
-                        old_addr: None,
-                        old: None,
-                        new: Some(lit(nc, wb)),
-                        note: None,
-                    });
-                }
-                if opt.styles {
-                    styles.record(wa, wb, 0, nc.style, (0, 0), y);
-                }
-                j += 1;
-            }
-            (Some(_), None) => unreachable!(),
+            (Some(x), Some(y)) => (x.min(y), x <= y, y <= x),
+            (Some(x), None) => (x, true, false),
+            (None, Some(y)) => (y, false, true),
+        };
+        // An address only one side has a cell at is compared with a blank cell.
+        let (oc, ha) = if in_old { (&ca[i], va.hashes[i]) } else { (&BLANK, 0) };
+        let (nc, hb) = if in_new { (&cb[j], vb.hashes[j]) } else { (&BLANK, 0) };
+        let same_content = match (&oc.formula, &nc.formula) {
+            // Formulas are equal when the old one, adjusted for inserted/deleted
+            // rows and columns the way a spreadsheet app would, gives the new one.
+            (Some(fa), Some(fb)) => shifts.same_formula(maps, fa, fb),
+            (None, None) => ha == hb,
+            _ => false,
+        };
+        let same = same_content && (!opt.cached_values || oc.value == nc.value);
+        if !same {
+            let (o, n) = (oc.has_content(), nc.has_content());
+            let stale = oc.formula.is_some() && oc.formula == nc.formula && !same_content;
+            d.cells.push(CellChange {
+                kind: Kind::of(o, n),
+                addr: cell_name(at.0, at.1),
+                old_addr: (o && (oc.row, oc.col) != at).then(|| cell_name(oc.row, oc.col)),
+                old: o.then(|| lit(oc, wa)),
+                new: n.then(|| lit(nc, wb)),
+                note: stale.then(|| "text unchanged, but its references were not adjusted for the shifted rows/columns".to_string()),
+            });
         }
+        if opt.styles {
+            let rich = if same && in_old && in_new { (oc.rich, nc.rich) } else { (0, 0) };
+            styles.record(wa, wb, oc.style, nc.style, rich, at);
+        }
+        i += in_old as usize;
+        j += in_new as usize;
     }
 
-    d.lines.extend(lines_of(&del_row_cells, wa, Kind::Removed, false, opt));
-    d.lines.extend(lines_of(&ins_row_cells, wb, Kind::Added, false, opt));
-    d.lines.extend(lines_of(&del_col_cells, wa, Kind::Removed, true, opt));
-    d.lines.extend(lines_of(&ins_col_cells, wb, Kind::Added, true, opt));
+    // Deleted rows, inserted rows, deleted columns, inserted columns.
+    for by_col in [false, true] {
+        d.lines.extend(lines_of(&gone_old[by_col as usize], wa, Kind::Removed, by_col, opt));
+        d.lines.extend(lines_of(&gone_new[by_col as usize], wb, Kind::Added, by_col, opt));
+    }
 
     for (changes, mut at) in styles.groups {
         at.sort_unstable();
@@ -786,23 +719,17 @@ fn diff_sheet(p: &Prepared, wa: &Workbook, wb: &Workbook, shifts: &Shifts, opt: 
     d
 }
 
-fn keyed(what: &str, old: &BTreeMap<String, String>, new: &BTreeMap<String, String>, out: &mut Vec<Change>) {
-    keyed_shifted(what, old, &BTreeMap::new(), new, out)
-}
+type Keyed = BTreeMap<String, String>;
 
 /// Diff two keyed collections. `old` is keyed in *new* coordinates (already
 /// translated through the row/column alignment); `origin` maps those keys back
-/// to where the item sat in the old file. An item that kept its literal
-/// address while its surrounding content shifted is reported once, as "did
-/// not move", rather than as an unrelated removal plus addition.
-fn keyed_shifted(
-    what: &str,
-    old: &BTreeMap<String, String>,
-    origin: &BTreeMap<String, String>,
-    new: &BTreeMap<String, String>,
-    out: &mut Vec<Change>,
-) {
+/// to where the item sat in the old file (empty: nothing was translated). An
+/// item that kept its literal address while its surrounding content shifted is
+/// reported once, as "did not move", rather than as an unrelated removal plus
+/// addition.
+fn keyed(what: &str, old: &Keyed, origin: &Keyed, new: &Keyed, out: &mut Vec<Change>) {
     let opt = |s: &String| (!s.is_empty()).then(|| s.clone());
+    let mut push = |kind, key: &String, old, new, note| out.push(Change { kind, what: what.into(), key: key.clone(), old, new, note });
     let mut stale: BTreeSet<&String> = BTreeSet::new();
     for (k, o) in old {
         match new.get(k) {
@@ -810,32 +737,19 @@ fn keyed_shifted(
                 let orig = origin.get(k).filter(|orig| *orig != k);
                 if let Some(orig) = orig.filter(|orig| new.get(*orig) == Some(o) && !old.contains_key(*orig)) {
                     stale.insert(orig);
-                    out.push(Change {
-                        kind: Kind::Modified,
-                        what: what.into(),
-                        key: orig.clone(),
-                        old: None,
-                        new: opt(o),
-                        note: Some(format!("did not move with the shifted rows/columns; the cells it covered are now at {k}")),
-                    });
+                    let note = format!("did not move with the shifted rows/columns; the cells it covered are now at {k}");
+                    push(Kind::Modified, orig, None, opt(o), Some(note));
                 } else {
-                    out.push(Change { kind: Kind::Removed, what: what.into(), key: k.clone(), old: opt(o), new: None, note: None });
+                    push(Kind::Removed, k, opt(o), None, None);
                 }
             }
-            Some(n) if n != o => out.push(Change {
-                kind: Kind::Modified,
-                what: what.into(),
-                key: k.clone(),
-                old: Some(o.clone()),
-                new: Some(n.clone()),
-                note: None,
-            }),
+            Some(n) if n != o => push(Kind::Modified, k, Some(o.clone()), Some(n.clone()), None),
             _ => {}
         }
     }
     for (k, n) in new {
         if !old.contains_key(k) && !stale.contains(k) {
-            out.push(Change { kind: Kind::Added, what: what.into(), key: k.clone(), old: None, new: opt(n), note: None });
+            push(Kind::Added, k, None, opt(n), None);
         }
     }
 }
@@ -844,12 +758,7 @@ fn scalar(what: &str, old: Option<String>, new: Option<String>, out: &mut Vec<Ch
     if old == new {
         return;
     }
-    let kind = match (&old, &new) {
-        (None, _) => Kind::Added,
-        (_, None) => Kind::Removed,
-        _ => Kind::Modified,
-    };
-    out.push(Change { kind, what: what.into(), key: String::new(), old, new, note: None });
+    out.push(Change { kind: Kind::of(old.is_some(), new.is_some()), what: what.into(), key: String::new(), old, new, note: None });
 }
 
 /// Sparse per-index properties (column widths, row heights...): `(index, value id)`.
@@ -865,9 +774,6 @@ impl AxisProps {
     fn value(&mut self, v: String) -> u32 {
         self.values.push(v);
         self.values.len() as u32 - 1
-    }
-    fn set(&mut self, index: u32, value: u32) {
-        self.at.push((index, value));
     }
     /// Sort by index; where an index was set more than once the last value wins.
     fn finish(mut self) -> Self {
@@ -889,18 +795,12 @@ impl AxisProps {
 }
 
 /// Per-index property diff (column widths, row heights...), collapsed into runs.
-fn axis_props(what: &str, old: &AxisProps, new: &AxisProps, default: &str, label: &dyn Fn(u32, u32) -> String, out: &mut Vec<Change>) {
+fn axis_props(what: &str, old: &AxisProps, new: &AxisProps, default: &str, by_col: bool, out: &mut Vec<Change>) {
     let mut run: Option<(u32, u32, &str, &str)> = None;
     let mut flush = |run: &mut Option<(u32, u32, &str, &str)>| {
         if let Some((a, b, o, n)) = run.take() {
-            out.push(Change {
-                kind: Kind::Modified,
-                what: what.into(),
-                key: label(a, b),
-                old: Some(o.to_string()),
-                new: Some(n.to_string()),
-                note: None,
-            });
+            let (old, new) = (Some(o.to_string()), Some(n.to_string()));
+            out.push(Change { what: what.into(), key: span_label(by_col, a, b), old, new, ..Default::default() });
         }
     };
     let (mut i, mut j) = (0usize, 0usize);
@@ -936,6 +836,33 @@ fn axis_props(what: &str, old: &AxisProps, new: &AxisProps, default: &str, label
     flush(&mut run);
 }
 
+/// Lines `.0..=.1` of an axis with their size (width or height) and whether they are hidden.
+type Span = (u32, u32, Option<f64>, bool);
+
+/// Sizes and hidden lines along one axis (`what` names the two), compared at
+/// their position in the new sheet: lines the other side lacks are left out.
+fn axis_layout(what: [&str; 2], by_col: bool, maps: &Maps, sides: [&mut dyn Iterator<Item = Span>; 2], out: &mut Vec<Change>) {
+    let (map, limit) = if by_col { (&maps.cols, MAX_COL) } else { (&maps.rows, u32::MAX) };
+    let props = |spans: &mut dyn Iterator<Item = Span>, old_side: bool| -> (AxisProps, AxisProps) {
+        let (mut sizes, mut hidden) = (AxisProps::default(), AxisProps::default());
+        let is_hidden = hidden.value("hidden".to_string());
+        for (first, last, size, hide) in spans {
+            let size = size.map(|x| sizes.value(dim_str(x)));
+            for key in (first..=last).filter_map(|i| map.new_pos(old_side, i)).filter(|&key| key <= limit) {
+                sizes.at.extend(size.map(|size| (key, size)));
+                if hide {
+                    hidden.at.push((key, is_hidden));
+                }
+            }
+        }
+        (sizes.finish(), hidden.finish())
+    };
+    let [old, new] = sides;
+    let ((size_a, hidden_a), (size_b, hidden_b)) = (props(old, true), props(new, false));
+    axis_props(what[0], &size_a, &size_b, "default", by_col, out);
+    axis_props(what[1], &hidden_a, &hidden_b, "visible", by_col, out);
+}
+
 fn layout_diff(a: &Sheet, b: &Sheet, maps: &Maps, shifts: &Shifts, out: &mut Vec<Change>) {
     let some_if = |s: &str, default: &str| (s != default).then(|| s.to_string());
     scalar("visibility", some_if(&a.state, ""), some_if(&b.state, ""), out);
@@ -947,116 +874,63 @@ fn layout_diff(a: &Sheet, b: &Sheet, maps: &Maps, shifts: &Shifts, out: &mut Vec
     scalar("sheet protection", prot(a.protected), prot(b.protected), out);
     scalar("page setup", a.page_setup.clone(), b.page_setup.clone(), out);
 
-    // Column widths / hidden columns
-    let cols = |s: &Sheet, old_side: bool| -> (AxisProps, AxisProps) {
-        let (mut w, mut h) = (AxisProps::default(), AxisProps::default());
-        let hidden = h.value("hidden".to_string());
-        for span in &s.cols {
-            let width = span.width.map(|x| w.value(dim_str(x)));
-            for c in span.min..=span.max.min(MAX_COL) {
-                let key = if old_side {
-                    match maps.cols.to_new(c) {
-                        Some(k) if k <= MAX_COL => k,
-                        _ => continue,
-                    }
-                } else {
-                    if maps.cols.to_old(c).is_none() {
-                        continue;
-                    }
-                    c
-                };
-                if let Some(width) = width {
-                    w.set(key, width);
-                }
-                if span.hidden {
-                    h.set(key, hidden);
-                }
-            }
-        }
-        (w.finish(), h.finish())
-    };
-    let ((wa, ha), (wb, hb)) = (cols(a, true), cols(b, false));
-    let col_label = |x: u32, y: u32| if x == y { col_name(x) } else { format!("{}:{}", col_name(x), col_name(y)) };
-    axis_props("column width", &wa, &wb, "default", &col_label, out);
-    axis_props("column visibility", &ha, &hb, "visible", &col_label, out);
+    let col_span = |c: &ColSpan| (c.min, c.max.min(MAX_COL), c.width, c.hidden);
+    axis_layout(
+        ["column width", "column visibility"],
+        true,
+        maps,
+        [&mut a.cols.iter().map(col_span), &mut b.cols.iter().map(col_span)],
+        out,
+    );
+    let row_span = |(&r, p): (&u32, &RowProps)| (r, r, p.height, p.hidden);
+    axis_layout(["row height", "row visibility"], false, maps, [&mut a.rows.iter().map(row_span), &mut b.rows.iter().map(row_span)], out);
 
-    let rows = |s: &Sheet, old_side: bool| -> (AxisProps, AxisProps) {
-        let (mut ht, mut h) = (AxisProps::default(), AxisProps::default());
-        let hidden = h.value("hidden".to_string());
-        for (&r, p) in &s.rows {
-            let key = if old_side {
-                match maps.rows.to_new(r) {
-                    Some(k) => k,
-                    None => continue,
-                }
-            } else {
-                if maps.rows.to_old(r).is_none() {
-                    continue;
-                }
-                r
-            };
-            if let Some(x) = p.height {
-                let v = ht.value(dim_str(x));
-                ht.set(key, v);
+    // Keyed collections, each item as (key as written, key in new coordinates,
+    // value). Old keys are translated into new coordinates first, so an inserted
+    // row does not make every merge below it look changed.
+    type Item = (String, Option<String>, String);
+    let items = |s: &Sheet, old: bool| -> [Vec<Item>; 5] {
+        let at = |r: Range, value: String| (r.to_string(), if old { maps.range(r) } else { Some(r) }.map(|r| r.to_string()), value);
+        let rule = |r: &Rule| {
+            if !old {
+                return (r.sqref.clone(), Some(r.sqref.clone()), r.describe());
             }
-            if p.hidden {
-                h.set(key, hidden);
-            }
-        }
-        (ht.finish(), h.finish())
+            // Formulas inside rules shift with their rows/columns like any other formula.
+            let formulas: Vec<String> = r.formulas.iter().map(|f| shifts.adjust(Some(maps), f).unwrap_or_else(|| f.clone())).collect();
+            (r.sqref.clone(), maps.sqref(&r.sqref), r.describe_with(&formulas))
+        };
+        [
+            s.merges.iter().map(|r| at(*r, String::new())).collect(),
+            s.cond_formats.iter().map(rule).collect(),
+            s.validations.iter().map(rule).collect(),
+            s.hyperlinks.iter().map(|(r, t)| at(*r, t.clone())).collect(),
+            s.comments.iter().map(|(p, t)| at(Range::cell(p.0, p.1), quote(t))).collect(),
+        ]
     };
-    let ((hta, hda), (htb, hdb)) = (rows(a, true), rows(b, false));
-    let row_label = |x: u32, y: u32| if x == y { x.to_string() } else { format!("{x}-{y}") };
-    axis_props("row height", &hta, &htb, "default", &row_label, out);
-    axis_props("row visibility", &hda, &hdb, "visible", &row_label, out);
-
-    // Keyed collections. Old keys are translated into new coordinates first, so
-    // an inserted row does not make every merge below it look changed.
-    type Keyed = BTreeMap<String, String>;
-    let translate = |items: Vec<(String, Option<String>, String)>| -> (Keyed, Keyed) {
-        let (mut vals, mut origin): (BTreeMap<String, Vec<String>>, Keyed) = (BTreeMap::new(), BTreeMap::new());
+    // (values by new key, several under one key joined; old key by new key)
+    let by_key = |items: Vec<Item>| -> (Keyed, Keyed) {
+        let (mut values, mut origin) = (Keyed::new(), Keyed::new());
         for (orig, mapped, value) in items {
             let Some(k) = mapped else { continue };
             origin.insert(k.clone(), orig);
-            vals.entry(k).or_default().push(value);
+            if let Some(joined) = values.get_mut(&k) {
+                joined.push_str("; ");
+                joined.push_str(&value);
+            } else {
+                values.insert(k, value);
+            }
         }
-        (vals.into_iter().map(|(k, v)| (k, v.join("; "))).collect(), origin)
+        (values, origin)
     };
-    let plain = |items: Vec<(String, String)>| -> Keyed {
-        let mut vals: BTreeMap<String, Vec<String>> = BTreeMap::new();
-        for (k, v) in items {
-            vals.entry(k).or_default().push(v);
-        }
-        vals.into_iter().map(|(k, v)| (k, v.join("; "))).collect()
-    };
-    let map_range = |r: Range| maps.range(r).map(|r| r.to_string());
+    let whats = ["merge", "conditional format", "validation", "hyperlink", "comment"];
+    for ((what, old), new) in whats.into_iter().zip(items(a, true)).zip(items(b, false)) {
+        let ((old, origin), (new, _)) = (by_key(old), by_key(new));
+        keyed(what, &old, &origin, &new, out);
+    }
 
-    let (o, origin) = translate(a.merges.iter().map(|r| (r.to_string(), map_range(*r), String::new())).collect());
-    keyed_shifted("merge", &o, &origin, &plain(b.merges.iter().map(|r| (r.to_string(), String::new())).collect()), out);
-
-    // Formulas inside rules shift with their rows/columns like any other formula.
-    let adjusted = |r: &crate::model::Rule| -> String {
-        let formulas: Vec<String> = r.formulas.iter().map(|f| shifts.adjust(Some(maps), f).unwrap_or_else(|| f.clone())).collect();
-        r.describe_with(&formulas)
-    };
-    let rules_old = |rules: &[crate::model::Rule]| rules.iter().map(|r| (r.sqref.clone(), maps.sqref(&r.sqref), adjusted(r))).collect();
-    let rules_new = |rules: &[crate::model::Rule]| rules.iter().map(|r| (r.sqref.clone(), r.describe())).collect();
-    let (o, origin) = translate(rules_old(&a.cond_formats));
-    keyed_shifted("conditional format", &o, &origin, &plain(rules_new(&b.cond_formats)), out);
-
-    let (o, origin) = translate(rules_old(&a.validations));
-    keyed_shifted("validation", &o, &origin, &plain(rules_new(&b.validations)), out);
-
-    let (o, origin) = translate(a.hyperlinks.iter().map(|(r, t)| (r.to_string(), map_range(*r), t.clone())).collect());
-    keyed_shifted("hyperlink", &o, &origin, &plain(b.hyperlinks.iter().map(|(r, t)| (r.to_string(), t.clone())).collect()), out);
-
-    let (o, origin) =
-        translate(a.comments.iter().map(|(p, t)| (cell_name(p.0, p.1), map_range(Range::cell(p.0, p.1)), quote(t))).collect());
-    keyed_shifted("comment", &o, &origin, &plain(b.comments.iter().map(|(p, t)| (cell_name(p.0, p.1), quote(t))).collect()), out);
-
-    let tables_a: Keyed = a.tables.iter().map(|(n, r)| (n.clone(), map_range(*r).unwrap_or_default())).collect();
+    let tables_a: Keyed = a.tables.iter().map(|(n, r)| (n.clone(), maps.range(*r).map(|r| r.to_string()).unwrap_or_default())).collect();
     let tables_b: Keyed = b.tables.iter().map(|(n, r)| (n.clone(), r.to_string())).collect();
-    keyed("table", &tables_a, &tables_b, out);
+    keyed("table", &tables_a, &Keyed::new(), &tables_b, out);
 }
 
 fn sheet_similarity(a: &View, b: &View) -> f32 {
@@ -1065,15 +939,25 @@ fn sheet_similarity(a: &View, b: &View) -> f32 {
         x.sort_unstable();
         x
     };
-    let (x, y) = (bag(a), bag(b));
-    bag_similarity(&x, &y)
+    similarity(&bag(a), &bag(b), |&h| h)
 }
 
 /// Below this many cells (both workbooks), sheets are compared on the calling thread.
 const PARALLEL_CELLS: usize = 20_000;
 
+/// `f(0)..f(n)` in order, each on a thread of its own if `parallel`.
+fn each<T: Send>(parallel: bool, n: usize, f: &(dyn Fn(usize) -> Option<T> + Sync)) -> Vec<Option<T>> {
+    if !parallel {
+        return (0..n).map(f).collect();
+    }
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..n).map(|j| scope.spawn(move || f(j))).collect();
+        handles.into_iter().map(|h| h.join().ok().flatten()).collect()
+    })
+}
+
 pub fn diff(wa: &Workbook, wb: &Workbook, old_label: &str, new_label: &str, opt: &Options) -> WorkbookDiff {
-    let (old_sheets, new_sheets): (Vec<&Sheet>, Vec<&Sheet>) = (wa.sheets.iter().collect(), wb.sheets.iter().collect());
+    let (old_sheets, new_sheets) = (&wa.sheets, &wb.sheets);
 
     // Pair sheets: by name first, then renamed sheets by content similarity.
     let mut pair_of_new: Vec<Option<usize>> = new_sheets.iter().map(|n| old_sheets.iter().position(|o| o.name == n.name)).collect();
@@ -1081,25 +965,19 @@ pub fn diff(wa: &Workbook, wb: &Workbook, old_label: &str, new_label: &str, opt:
     let new_free: Vec<usize> = (0..new_sheets.len()).filter(|j| pair_of_new[*j].is_none()).collect();
     let mut renamed: Vec<usize> = Vec::new();
     if !old_free.is_empty() && !new_free.is_empty() {
-        let ov: Vec<View> = old_free.iter().map(|&i| View::new(old_sheets[i])).collect();
+        let mut ov: Vec<View> = old_free.iter().map(|&i| View::new(&old_sheets[i])).collect();
         for &j in &new_free {
-            let nv = View::new(new_sheets[j]);
-            let best = ov
-                .iter()
-                .enumerate()
-                .filter(|(k, _)| old_free[*k] != usize::MAX)
-                .map(|(k, v)| (k, sheet_similarity(v, &nv)))
-                .max_by(|x, y| x.1.total_cmp(&y.1));
+            let nv = View::new(&new_sheets[j]);
+            let best = ov.iter().map(|v| sheet_similarity(v, &nv)).enumerate().max_by(|x, y| x.1.total_cmp(&y.1));
             if let Some((k, sim)) = best
                 && sim >= 0.5
             {
-                pair_of_new[j] = Some(old_free[k]);
-                old_free[k] = usize::MAX;
+                ov.remove(k);
+                pair_of_new[j] = Some(old_free.remove(k));
                 renamed.push(j);
             }
         }
     }
-    old_free.retain(|&i| i != usize::MAX);
 
     // --sheet matches a pair by either its old or its new name.
     let wanted = |names: &[&str]| opt.sheets.is_empty() || names.iter().any(|n| opt.sheets.iter().any(|s| s == n));
@@ -1107,52 +985,31 @@ pub fn diff(wa: &Workbook, wb: &Workbook, old_label: &str, new_label: &str, opt:
     // Phase 1: line up every pair (in parallel). All pairs are needed, even
     // filtered-out ones: formulas elsewhere may point into them.
     // Small workbooks are done before a thread could even start.
-    let parallel = new_sheets.len() > 1 && wa.sheets.iter().chain(&wb.sheets).map(|s| s.cells.len()).sum::<usize>() >= PARALLEL_CELLS;
-    let prepare = |j: usize| -> Option<Prepared> {
-        let ns = new_sheets[j];
-        pair_of_new[j].map(|i| old_sheets[i]).map(|os| {
-            let (va, vb) = (View::new(os), View::new(ns));
-            let maps = build_maps(&va, &vb, opt.align);
-            Prepared { old: os, new: ns, va, vb, maps }
-        })
-    };
-    let prepare = &prepare;
-    let prepared: Vec<Option<Prepared>> = if parallel {
-        std::thread::scope(|scope| {
-            let handles: Vec<_> = (0..new_sheets.len()).map(|j| scope.spawn(move || prepare(j))).collect();
-            handles.into_iter().map(|h| h.join().ok().flatten()).collect()
-        })
-    } else {
-        (0..new_sheets.len()).map(prepare).collect()
-    };
+    let parallel = new_sheets.len() > 1 && old_sheets.iter().chain(new_sheets).map(|s| s.cells.len()).sum::<usize>() >= PARALLEL_CELLS;
+    let prepared: Vec<Option<Prepared>> = each(parallel, new_sheets.len(), &|j| {
+        let (old, new) = (&old_sheets[pair_of_new[j]?], &new_sheets[j]);
+        let (va, vb) = (View::new(old), View::new(new));
+        let maps = build_maps(&va, &vb, opt.align);
+        Some(Prepared { old, new, va, vb, maps })
+    });
     let shifts = Shifts {
         by_sheet: prepared.iter().flatten().map(|p| (p.old.name.to_lowercase(), &p.maps)).collect(),
         none: prepared.iter().flatten().all(|p| p.maps.identity),
     };
 
     // Phase 2: compare (in parallel).
-    let shifts_ref = &shifts;
-    let compare = |j: usize, ns: &Sheet| -> Option<SheetDiff> {
-        let p = prepared[j].as_ref();
+    let sheet_diffs: Vec<Option<SheetDiff>> = each(parallel, new_sheets.len(), &|j| {
+        let (ns, p) = (&new_sheets[j], prepared[j].as_ref());
         match p {
-            _ if !wanted(&[ns.name.as_str(), p.map(|p| p.old.name.as_str()).unwrap_or("")]) => None,
-            Some(p) => Some(diff_sheet(p, wa, wb, shifts_ref, opt)),
+            _ if !wanted(&[&ns.name, p.map_or("", |p| &p.old.name)]) => None,
+            Some(p) => Some(diff_sheet(p, wa, wb, &shifts, opt)),
             None => Some(whole_sheet(ns, wb, SheetStatus::Added, opt)),
         }
-    };
-    let compare = &compare;
-    let mut sheet_diffs: Vec<Option<SheetDiff>> = if parallel {
-        std::thread::scope(|scope| {
-            let handles: Vec<_> = new_sheets.iter().enumerate().map(|(j, &ns)| scope.spawn(move || compare(j, ns))).collect();
-            handles.into_iter().map(|h| h.join().ok().flatten()).collect()
-        })
-    } else {
-        new_sheets.iter().enumerate().map(|(j, &ns)| compare(j, ns)).collect()
-    };
+    });
 
     let mut sheets: Vec<SheetDiff> = Vec::new();
-    for (j, d) in sheet_diffs.iter_mut().enumerate() {
-        let Some(mut d) = d.take() else { continue };
+    for (j, d) in sheet_diffs.into_iter().enumerate() {
+        let Some(mut d) = d else { continue };
         if renamed.contains(&j) {
             d.status = SheetStatus::Renamed;
             d.old_name = pair_of_new[j].map(|i| old_sheets[i].name.clone());
@@ -1162,20 +1019,20 @@ pub fn diff(wa: &Workbook, wb: &Workbook, old_label: &str, new_label: &str, opt:
         }
     }
     for &i in &old_free {
-        if wanted(&[old_sheets[i].name.as_str()]) {
-            sheets.push(whole_sheet(old_sheets[i], wa, SheetStatus::Removed, opt));
+        if wanted(&[&old_sheets[i].name]) {
+            sheets.push(whole_sheet(&old_sheets[i], wa, SheetStatus::Removed, opt));
         }
     }
-    let old_sheets: Vec<&Sheet> = old_sheets.into_iter().filter(|s| wanted(&[s.name.as_str()])).collect();
-    let new_sheets: Vec<&Sheet> = new_sheets.into_iter().filter(|s| wanted(&[s.name.as_str()])).collect();
 
     // Workbook-level changes
     let mut workbook = Vec::new();
     if opt.layout {
-        let common_old: Vec<&str> =
-            old_sheets.iter().map(|s| s.name.as_str()).filter(|n| new_sheets.iter().any(|s| s.name == *n)).collect();
-        let common_new: Vec<&str> =
-            new_sheets.iter().map(|s| s.name.as_str()).filter(|n| old_sheets.iter().any(|s| s.name == *n)).collect();
+        // The order of the (wanted) sheets that both workbooks have.
+        let common = |these: &[Sheet], those: &[Sheet]| -> Vec<String> {
+            let names = these.iter().map(|s| &s.name).filter(|n| wanted(&[n]) && those.iter().any(|s| s.name == **n));
+            names.cloned().collect()
+        };
+        let (common_old, common_new) = (common(old_sheets, new_sheets), common(new_sheets, old_sheets));
         if common_old != common_new {
             scalar("sheet order", Some(common_old.join(", ")), Some(common_new.join(", ")), &mut workbook);
         }
@@ -1187,12 +1044,13 @@ pub fn diff(wa: &Workbook, wb: &Workbook, old_label: &str, new_label: &str, opt:
                 workbook.push(c);
             }
             // Names that followed their cells through an insertion are unchanged.
-            let names_old: BTreeMap<String, String> =
+            let names_old: Keyed =
                 wa.defined_names.iter().map(|(k, v)| (k.clone(), shifts.adjust(None, v).unwrap_or_else(|| v.clone()))).collect();
-            keyed("defined name", &names_old, &wb.defined_names, &mut workbook);
+            keyed("defined name", &names_old, &Keyed::new(), &wb.defined_names, &mut workbook);
             // Embedded objects are compared by content, not by path: tools renumber them freely.
-            let bag = |w: &Workbook| -> BTreeMap<(String, u64, u64), usize> {
-                let mut m = BTreeMap::new();
+            // Per kind and content: how many more copies the old workbook holds than the new one.
+            let mut surplus: BTreeMap<(&str, u64, u64), isize> = BTreeMap::new();
+            for (w, sign) in [(wa, 1), (wb, -1)] {
                 for (path, (hash, size)) in &w.parts {
                     let kind = match path.split('/').next() {
                         Some("media") => "image",
@@ -1200,58 +1058,26 @@ pub fn diff(wa: &Workbook, wb: &Workbook, old_label: &str, new_label: &str, opt:
                         Some("drawings") => "drawing",
                         _ => "embedded object",
                     };
-                    *m.entry((kind.to_string(), *hash, *size)).or_insert(0) += 1;
+                    *surplus.entry((kind, *hash, *size)).or_default() += sign;
                 }
-                m
-            };
-            let (pa, pb) = (bag(wa), bag(wb));
-            let mut delta: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
-            for (k, n) in &pa {
-                let other = pb.get(k).copied().unwrap_or(0);
-                delta.entry(&k.0).or_default().0 += n.saturating_sub(other);
             }
-            for (k, n) in &pb {
-                let other = pa.get(k).copied().unwrap_or(0);
-                delta.entry(&k.0).or_default().1 += n.saturating_sub(other);
-            }
-            for (kind, (gone, came)) in delta {
+            for kind in ["chart", "drawing", "embedded object", "image"] {
+                let count = |sign: isize| surplus.iter().filter(|(k, _)| k.0 == kind).map(|(_, n)| (n * sign).max(0) as usize).sum();
                 let plural = |n: usize| format!("{n} {kind}{}", if n == 1 { "" } else { "s" });
-                match (gone, came) {
-                    (0, 0) => {}
-                    (g, 0) => {
-                        workbook.push(Change { kind: Kind::Removed, what: kind.into(), key: plural(g), old: None, new: None, note: None })
+                let change = match (count(1), count(-1)) {
+                    (0, 0) => continue,
+                    (gone, 0) => Change { kind: Kind::Removed, key: plural(gone), ..Default::default() },
+                    (0, came) => Change { kind: Kind::Added, key: plural(came), ..Default::default() },
+                    (gone, came) => {
+                        Change { old: Some(plural(gone)), new: Some(format!("{} (content changed)", plural(came))), ..Default::default() }
                     }
-                    (0, c) => {
-                        workbook.push(Change { kind: Kind::Added, what: kind.into(), key: plural(c), old: None, new: None, note: None })
-                    }
-                    (g, c) => workbook.push(Change {
-                        kind: Kind::Modified,
-                        what: kind.into(),
-                        key: String::new(),
-                        old: Some(plural(g)),
-                        new: Some(format!("{} (content changed)", plural(c))),
-                        note: None,
-                    }),
-                }
+                };
+                workbook.push(Change { what: kind.into(), ..change });
             }
         }
     }
 
-    let mut s = Summary::default();
-    let count = |v: &[String]| -> usize {
-        v.iter()
-            .map(|r| match r.split_once(['-', ':']) {
-                Some((a, b)) => match (a.parse::<usize>(), b.parse::<usize>()) {
-                    (Ok(a), Ok(b)) => b - a + 1,
-                    _ => {
-                        let n = |x: &str| Range::parse(&format!("{x}1")).map(|r| r.c1 as usize).unwrap_or(0);
-                        n(b) - n(a) + 1
-                    }
-                },
-                None => 1,
-            })
-            .sum()
-    };
+    let mut s = Summary { workbook_changes: workbook.len(), ..Default::default() };
     for d in &sheets {
         match d.status {
             SheetStatus::Added => s.sheets_added += 1,
@@ -1273,14 +1099,13 @@ pub fn diff(wa: &Workbook, wb: &Workbook, old_label: &str, new_label: &str, opt:
                 _ => s.cells_added += l.cells.len(),
             }
         }
-        s.rows_inserted += count(&d.rows_inserted);
-        s.rows_deleted += count(&d.rows_deleted);
-        s.cols_inserted += count(&d.cols_inserted);
-        s.cols_deleted += count(&d.cols_deleted);
+        s.rows_inserted += d.moved[0];
+        s.rows_deleted += d.moved[1];
+        s.cols_inserted += d.moved[2];
+        s.cols_deleted += d.moved[3];
         s.style_cells += d.styles.iter().map(|x| x.cells).sum::<usize>();
         s.layout_changes += d.layout.len();
     }
-    s.workbook_changes = workbook.len();
 
     WorkbookDiff {
         old: old_label.to_string(),

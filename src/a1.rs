@@ -75,20 +75,18 @@ impl Range {
         };
         let (r1, c1) = parse_part(a)?;
         let (r2, c2) = parse_part(b)?;
-        let (ra, rb) = match (r1, r2) {
-            (Some(x), Some(y)) => (x.min(y), x.max(y)),
-            (None, None) => (1, MAX_ROW),
-            _ => return None,
+        // Both endpoints name a row (or a column), or neither does: then it is the whole axis.
+        let span = |x: Option<u32>, y: Option<u32>, max: u32| match (x, y) {
+            (Some(x), Some(y)) => Some((x.min(y), x.max(y))),
+            (None, None) => Some((1, max)),
+            _ => None,
         };
-        let (ca, cb) = match (c1, c2) {
-            (Some(x), Some(y)) => (x.min(y), x.max(y)),
-            (None, None) => (1, MAX_COL),
-            _ => return None,
-        };
-        Some(Range { r1: ra, c1: ca, r2: rb, c2: cb })
+        let ((r1, r2), (c1, c2)) = (span(r1, r2, MAX_ROW)?, span(c1, c2, MAX_COL)?);
+        Some(Range { r1, c1, r2, c2 })
     }
 }
 
+/// One endpoint: `A1`, `$A$1`, or only a column (`A`) or a row (`5`) -> (row, col).
 fn parse_part(s: &str) -> Option<(Option<u32>, Option<u32>)> {
     let (mut col, mut row) = (0u32, 0u32);
     let (mut has_col, mut has_row) = (false, false);
