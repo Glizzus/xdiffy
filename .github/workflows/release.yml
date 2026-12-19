@@ -52,7 +52,9 @@ jobs:
           toolchain: ${{ env.NIGHTLY }}
           targets: ${{ matrix.target }}
           components: rust-src
-      - run: cargo build --release --locked --target ${{ matrix.target }} -Zbuild-std=std,panic_abort -Zbuild-std-features=optimize_for_size
+      - name: Build
+        shell: bash # PowerShell on Windows splits -Zbuild-std=std,panic_abort at the comma
+        run: cargo build --release --locked --target ${{ matrix.target }} -Zbuild-std=std,panic_abort -Zbuild-std-features=optimize_for_size
       - name: Smoke test
         if: matrix.run
         shell: bash
