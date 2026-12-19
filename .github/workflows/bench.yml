@@ -1,0 +1,70 @@
+# Benchmarks a pull request against its base branch, on the same machine, and
+# warns when a phase got more than BENCH_TOLERANCE percent slower. It never
+# fails: timings on shared runners are too noisy to block a merge on, and a
+# slowdown can be a fair price for something else. The warning shows up as an
+# annotation, in the job summary, and as a comment on the pull request.
+name: Benchmarks
+on:
+  pull_request:
+permissions:
+  contents: read
+  pull-requests: write
+concurrency:
+  group: bench-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+env:
+  BENCH_TOLERANCE: "20" # percent slower than base before warning
+  BENCH_ROUNDS: "5"
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: head
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build this change
+        working-directory: head
+        run: cargo build --release --locked --example bench
+      # Same harness on both sides, so the two measure the same thing.
+      - name: Build the base branch
+        id: base
+        working-directory: base
+        continue-on-error: true
+        run: |
+          cp ../head/examples/bench.rs examples/bench.rs
+          cargo build --release --example bench
+      - name: Compare
+        id: compare
+        if: steps.base.outcome == 'success'
+        continue-on-error: true # a broken benchmark run must not block the pull request either
+        env:
+          # Both sides read the same workbooks, whatever the change did to the corpus.
+          XDIFFY_BENCH_CORPUS: ${{ github.workspace }}/head/tests/corpus
+        run: |
+          python3 head/.github/scripts/bench_compare.py \
+            base/target/release/examples/bench head/target/release/examples/bench report.md
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: No comparison possible
+        if: steps.base.outcome != 'success'
+        run: echo "::notice title=Benchmarks skipped::The base branch does not build with this change's benchmark harness, so there is nothing to compare against."
+      # Comment when something got slower; afterwards keep that comment current
+      # (also once it is fixed). Pull requests from forks get a read-only token:
+      # there the annotation and the job summary have to do.
+      - name: Comment on the pull request
+        if: steps.compare.outcome == 'success'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          if [ "${{ steps.compare.outputs.regressed }}" = "true" ]; then
+            gh pr comment "$PR" --body-file report.md --edit-last --create-if-none
+          elif gh pr view "$PR" --json comments --jq '.comments[] | select(.author.login == "github-actions") | .body' | grep -q '^### Benchmarks'; then
+            gh pr comment "$PR" --body-file report.md --edit-last
+          fi
