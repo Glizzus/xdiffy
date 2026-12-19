@@ -163,6 +163,10 @@ cargo run --release --example bench            # time read / diff / render over 
 cargo run --release --example bench 5 a.xlsx b.xlsx   # ... or over one pair of your own
 ```
 
+Pull requests are benchmarked against their base branch
+([`bench.yml`](.github/workflows/bench.yml)): a phase that got more than 20%
+slower is reported as a warning on the pull request, never as a failure.
+
 The bulk of the testing is a corpus of 150 workbook pairs in
 [`tests/corpus`](tests/corpus/README.md): each has a stated intent, a golden
 diff, and is checked against a set of invariants. Add a case there whenever
