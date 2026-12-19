@@ -7,7 +7,6 @@ use quick_xml::Reader;
 use quick_xml::events::Event;
 use std::io::{Cursor, Read};
 use std::sync::{Arc, Mutex};
-use xml::attr;
 use zip::ZipArchive;
 
 pub type Error = Box<dyn std::error::Error + Send + Sync>;
@@ -36,22 +35,99 @@ struct CachedPart<'a> {
     data: Arc<Vec<u8>>,
 }
 
-/// An opened archive: the zip directory plus the bytes it indexes.
+/// One file of an archive, as the archive's directory lists it.
+#[derive(Clone, Copy)]
+struct Listed<'a> {
+    name: &'a str,
+    method: zip::CompressionMethod,
+    crc: u32,
+    stored: usize,
+    size: usize,
+    /// Where its local header starts.
+    header: usize,
+}
+
+fn u16_at(b: &[u8], at: usize) -> Option<usize> {
+    Some(u16::from_le_bytes(b.get(at..at + 2)?.try_into().ok()?) as usize)
+}
+
+fn u32_at(b: &[u8], at: usize) -> Option<u32> {
+    Some(u32::from_le_bytes(b.get(at..at + 4)?.try_into().ok()?))
+}
+
+/// The directory of an archive written the plain way, which is how office
+/// suites write them: one directory at the very end, nothing encrypted, no
+/// zip64, ASCII names, stored or deflated. Reading that much directly is
+/// several times quicker than the general reader, and small documents are
+/// mostly directory. `None` for anything else: the zip crate then decides
+/// what the archive holds, or what is wrong with it.
+fn directory(bytes: &[u8]) -> Option<Vec<Listed<'_>>> {
+    let end = bytes.len().checked_sub(22)?;
+    if u32_at(bytes, end)? != 0x0605_4b50 || bytes[end + 4..end + 8] != [0; 4] || u16_at(bytes, end + 20)? != 0 {
+        return None;
+    }
+    let count = u16_at(bytes, end + 10)?;
+    let (size, start) = (u32_at(bytes, end + 12)?, u32_at(bytes, end + 16)?);
+    if count != u16_at(bytes, end + 8)? || count == 0xFFFF || size == u32::MAX || start == u32::MAX {
+        return None;
+    }
+    let (size, start) = (size as usize, start as usize);
+    if start.checked_add(size)? != end || (end >= 20 && u32_at(bytes, end - 20)? == 0x0706_4b50) {
+        return None;
+    }
+    let mut out: Vec<Listed> = Vec::with_capacity(count);
+    let mut at = start;
+    for _ in 0..count {
+        if u32_at(bytes, at)? != 0x0201_4b50 {
+            return None;
+        }
+        let flags = u16_at(bytes, at + 8)?;
+        let method = match u16_at(bytes, at + 10)? {
+            0 => zip::CompressionMethod::Stored,
+            8 => zip::CompressionMethod::Deflated,
+            _ => return None,
+        };
+        let (crc, stored, size) = (u32_at(bytes, at + 16)?, u32_at(bytes, at + 20)?, u32_at(bytes, at + 24)?);
+        let (name_len, extra, comment, disk) =
+            (u16_at(bytes, at + 28)?, u16_at(bytes, at + 30)?, u16_at(bytes, at + 32)?, u16_at(bytes, at + 34)?);
+        let header = u32_at(bytes, at + 42)?;
+        // Encrypted, or with fields that need interpreting.
+        if flags & 1 != 0 || extra != 0 || comment != 0 || disk != 0 || stored == u32::MAX || size == u32::MAX || header == u32::MAX {
+            return None;
+        }
+        let name = bytes.get(at + 46..at + 46 + name_len)?;
+        if !name.is_ascii() {
+            return None;
+        }
+        let name = std::str::from_utf8(name).ok()?;
+        // The same name twice: which one counts is not for this reader to say.
+        if out.iter().any(|l| l.name == name) {
+            return None;
+        }
+        out.push(Listed { name, method, crc, stored: stored as usize, size: size as usize, header: header as usize });
+        at += 46 + name_len;
+    }
+    (at == end).then_some(out)
+}
+
+/// An opened archive: its directory plus the bytes it indexes.
 pub struct Pkg<'a, X = ()> {
-    pub zip: Zip<'a>,
+    /// The directory, when it could be read directly.
+    listed: Option<Arc<[Listed<'a>]>>,
+    /// The general reader: opened when the directory is not plain, or a part does not decode.
+    zip: Option<Zip<'a>>,
     pub bytes: &'a [u8],
     pub cache: Option<&'a Mutex<PartCache<'a, X>>>,
 }
 
 impl<X> Clone for Pkg<'_, X> {
     fn clone(&self) -> Self {
-        Pkg { zip: self.zip.clone(), bytes: self.bytes, cache: self.cache }
+        Pkg { listed: self.listed.clone(), zip: self.zip.clone(), bytes: self.bytes, cache: self.cache }
     }
 }
 
 /// Where a part's stored bytes are, and what they should decode to.
 pub struct Entry<'a> {
-    index: usize,
     pub method: zip::CompressionMethod,
     pub raw: Option<&'a [u8]>,
     pub size: usize,
@@ -66,15 +142,47 @@ impl<'a> Entry<'a> {
 
 impl<'a, X> Pkg<'a, X> {
     pub fn open(bytes: &'a [u8], cache: Option<&'a Mutex<PartCache<'a, X>>>) -> Result<Self, zip::result::ZipError> {
-        Ok(Pkg { zip: ZipArchive::new(Cursor::new(bytes))?, bytes, cache })
+        match directory(bytes) {
+            Some(listed) => Ok(Pkg { listed: Some(listed.into()), zip: None, bytes, cache }),
+            None => Ok(Pkg { listed: None, zip: Some(ZipArchive::new(Cursor::new(bytes))?), bytes, cache }),
+        }
+    }
+
+    /// The general reader, for what the direct one leaves alone.
+    fn zip(&mut self) -> Option<&mut Zip<'a>> {
+        if self.zip.is_none() {
+            self.zip = ZipArchive::new(Cursor::new(self.bytes)).ok();
+        }
+        self.zip.as_mut()
+    }
+
+    /// Names of the files in the archive, in directory order.
+    pub fn names(&self) -> Vec<&str> {
+        match (&self.listed, &self.zip) {
+            (Some(listed), _) => listed.iter().map(|l| l.name).collect(),
+            (None, Some(zip)) => zip.file_names().collect(),
+            (None, None) => Vec::new(),
+        }
     }
 
     pub fn entry(&mut self, path: &str) -> Option<Entry<'a>> {
-        let index = self.zip.index_for_name(path.trim_start_matches('/'))?;
-        let f = self.zip.by_index_raw(index).ok()?;
+        let path = path.trim_start_matches('/');
+        if let Some(listed) = &self.listed {
+            let l = listed.iter().find(|l| l.name == path)?;
+            // The local header repeats the name and may add fields of its own: the data starts after both.
+            let bytes = self.bytes;
+            let start = (u32_at(bytes, l.header) == Some(0x0403_4b50))
+                .then(|| Some(l.header + 30 + u16_at(bytes, l.header + 26)? + u16_at(bytes, l.header + 28)?))
+                .flatten()?;
+            let raw = bytes.get(start..start.checked_add(l.stored)?);
+            return Some(Entry { method: l.method, raw, size: l.size, crc: l.crc });
+        }
+        let zip = self.zip.as_mut()?;
+        let index = zip.index_for_name(path)?;
+        let f = zip.by_index_raw(index).ok()?;
         let (start, len) = (f.data_start() as usize, f.compressed_size() as usize);
         let raw = if f.encrypted() { None } else { self.bytes.get(start..start.checked_add(len)?) };
-        Some(Entry { index, method: f.compression(), raw, size: f.size() as usize, crc: f.crc32() })
+        Some(Entry { method: f.compression(), raw, size: f.size() as usize, crc: f.crc32() })
     }
 
     /// Uncompressed size of a part, 0 if it does not exist.
@@ -104,7 +212,7 @@ pub fn read_part<X>(pkg: &mut Pkg<X>, path: &str) -> Option<Arc<Vec<u8>>> {
         Some(buf) if crc32fast::hash(&buf) == e.crc => Arc::new(buf),
         // Unusual method, or the fast path disagreed with the directory: let the zip crate decide.
         _ => {
-            let mut f = pkg.zip.by_index(e.index).ok()?;
+            let mut f = pkg.zip()?.by_name(path.trim_start_matches('/')).ok()?;
             let mut buf = Vec::with_capacity(f.size() as usize);
             f.read_to_end(&mut buf).ok()?;
             Arc::new(buf)
@@ -130,13 +238,32 @@ pub fn parse_rels(xml: &[u8]) -> Vec<Rel> {
     loop {
         match reader.read_event() {
             Ok(Event::Start(e)) | Ok(Event::Empty(e)) if e.local_name().as_ref() == b"Relationship" => {
-                let kind = attr(&e, b"Type").unwrap_or_default();
-                out.push(Rel {
-                    id: attr(&e, b"Id").unwrap_or_default(),
-                    kind: kind.rsplit('/').next().unwrap_or("").to_string(),
-                    target: attr(&e, b"Target").unwrap_or_default(),
-                    external: attr(&e, b"TargetMode").as_deref() == Some("External"),
-                });
+                let mut rel = Rel { id: String::new(), kind: String::new(), target: String::new(), external: false };
+                // The first attribute of each name counts.
+                let mut seen = [false; 4];
+                for a in e.attributes().with_checks(false).flatten() {
+                    let which = match a.key.local_name().as_ref() {
+                        b"Id" => 0,
+                        b"Type" => 1,
+                        b"Target" => 2,
+                        b"TargetMode" => 3,
+                        _ => continue,
+                    };
+                    if std::mem::replace(&mut seen[which], true) {
+                        continue;
+                    }
+                    let value = match a.unescape_value() {
+                        Ok(v) => v,
+                        Err(_) => String::from_utf8_lossy(&a.value),
+                    };
+                    match which {
+                        0 => rel.id = value.into_owned(),
+                        1 => rel.kind = value.rsplit('/').next().unwrap_or("").to_string(),
+                        2 => rel.target = value.into_owned(),
+                        _ => rel.external = value == "External",
+                    }
+                }
+                out.push(rel);
             }
             Ok(Event::Eof) | Err(_) => break,
             _ => {}

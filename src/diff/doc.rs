@@ -174,8 +174,22 @@ pub struct DocDiff {
 /// A moved block must have this many words: short lines ("Yes", "Total") recur by chance.
 const MOVE_MIN_WORDS: usize = 4;
 
+/// A hash of `s` that tells kinds of block apart. Eight bytes at a time: every paragraph goes through here.
 fn hash_str(tag: u8, s: &str) -> u64 {
-    fnv(s.as_bytes()).wrapping_mul(31).wrapping_add(tag as u64).max(1)
+    const K: u64 = 0x9E37_79B9_7F4A_7C15;
+    let mut h = (s.len() as u64 ^ 0xcbf2_9ce4_8422_2325).wrapping_mul(K);
+    let (chunks, rest) = s.as_bytes().as_chunks::<8>();
+    for c in chunks {
+        h = (h ^ u64::from_le_bytes(*c)).wrapping_mul(K);
+        h ^= h >> 32;
+    }
+    if !rest.is_empty() {
+        let mut last = [0u8; 8];
+        last[..rest.len()].copy_from_slice(rest);
+        h = (h ^ u64::from_le_bytes(last)).wrapping_mul(K);
+        h ^= h >> 32;
+    }
+    h.wrapping_mul(31).wrapping_add(tag as u64).max(1)
 }
 
 fn table_text(t: &Table) -> String {
@@ -187,40 +201,82 @@ struct View<'a> {
     blocks: &'a [Block],
     strict: Vec<u64>,
     loose: Vec<u64>,
-    bags: Vec<Vec<u64>>,
+    /// How many words each block holds.
+    words: Vec<usize>,
+    /// The words of each block, worked out when a block has to be scored against another:
+    /// in two versions of a document that is a small minority.
+    bags: Vec<std::cell::OnceCell<Vec<u64>>>,
     /// Ordinal of each block among the blocks of its kind, 1-based.
     number: Vec<usize>,
+}
+
+/// A story with at least this much text has its blocks hashed on several threads.
+const PARALLEL_HASH_BYTES: usize = 256 * 1024;
+
+/// Strict hash, loose hash and word count of a block.
+fn block_hashes(b: &Block) -> (u64, u64, usize) {
+    match b {
+        Block::Paragraph(p) => {
+            let (signature, words) = textdiff::bag_signature(&p.text);
+            (hash_str(1, &p.text), signature, words)
+        }
+        Block::Table(t) => {
+            let text = table_text(t);
+            let header = t.rows.first().map(|r| r.iter().map(|c| c.text()).collect::<Vec<_>>().join("\u{1f}")).unwrap_or_default();
+            (hash_str(2, &text), hash_str(2, &header.to_lowercase()), textdiff::bag_signature(&text).1)
+        }
+        Block::Image(i) => (hash_str(3, &i.sha256), 3, 0),
+    }
 }
 
 impl<'a> View<'a> {
     fn new(story: &'a Story) -> Self {
         let blocks = &story.blocks[..];
-        let mut v = View { blocks, strict: vec![], loose: vec![], bags: vec![], number: vec![] };
+        let n = blocks.len();
+        let text: usize = blocks.iter().map(|b| if let Block::Paragraph(p) = b { p.text.len() } else { 0 }).sum();
+        let threads = if text >= PARALLEL_HASH_BYTES { std::thread::available_parallelism().map_or(1, |t| t.get().min(4)) } else { 1 };
+        let hashes: Vec<(u64, u64, usize)> = if threads > 1 {
+            std::thread::scope(|s| {
+                let workers: Vec<_> = blocks
+                    .chunks(n.div_ceil(threads))
+                    .map(|part| s.spawn(move || part.iter().map(block_hashes).collect::<Vec<_>>()))
+                    .collect();
+                workers.into_iter().flat_map(|w| w.join().expect("hashing does not panic")).collect()
+            })
+        } else {
+            blocks.iter().map(block_hashes).collect()
+        };
+        let mut v = View {
+            blocks,
+            strict: Vec::with_capacity(n),
+            loose: Vec::with_capacity(n),
+            words: Vec::with_capacity(n),
+            bags: vec![std::cell::OnceCell::new(); n],
+            number: Vec::with_capacity(n),
+        };
         let (mut paragraphs, mut tables, mut images) = (0, 0, 0);
-        for b in blocks {
-            let (strict, loose, bag, n) = match b {
-                Block::Paragraph(p) => {
-                    paragraphs += 1;
-                    let bag = textdiff::bag(&p.text);
-                    (hash_str(1, &p.text), bag.iter().fold(1u64, |h, w| h.wrapping_mul(0x100000001b3) ^ w).max(1), bag, paragraphs)
-                }
-                Block::Table(t) => {
-                    tables += 1;
-                    let text = table_text(t);
-                    let header = t.rows.first().map(|r| r.iter().map(|c| c.text()).collect::<Vec<_>>().join("\u{1f}")).unwrap_or_default();
-                    (hash_str(2, &text), hash_str(2, &header.to_lowercase()), textdiff::bag(&text), tables)
-                }
-                Block::Image(i) => {
-                    images += 1;
-                    (hash_str(3, &i.sha256), 3, Vec::new(), images)
-                }
+        for (b, (strict, loose, words)) in blocks.iter().zip(hashes) {
+            let count = match b {
+                Block::Paragraph(_) => &mut paragraphs,
+                Block::Table(_) => &mut tables,
+                Block::Image(_) => &mut images,
             };
+            *count += 1;
             v.strict.push(strict);
             v.loose.push(loose);
-            v.bags.push(bag);
-            v.number.push(n);
+            v.words.push(words);
+            v.number.push(*count);
         }
         v
+    }
+
+    /// The words of block `i` as a sorted bag.
+    fn bag(&self, i: usize) -> &[u64] {
+        self.bags[i].get_or_init(|| match &self.blocks[i] {
+            Block::Paragraph(p) => textdiff::bag(&p.text),
+            Block::Table(t) => textdiff::bag(&table_text(t)),
+            Block::Image(_) => Vec::new(),
+        })
     }
 
     fn addr(&self, i: usize) -> String {
@@ -571,13 +627,13 @@ fn story_changes(a: &Story, b: &Story, styles: &StyleTables, opt: &Options) -> V
     let (va, vb) = (View::new(a), View::new(b));
     let al = align(&va.strict, &vb.strict, Some((&va.loose, &vb.loose)), &|i, j| match (&a.blocks[i], &b.blocks[j]) {
         (Block::Paragraph(_), Block::Paragraph(_)) => {
-            if va.bags[i].is_empty() || vb.bags[j].is_empty() {
+            if va.words[i] == 0 || vb.words[j] == 0 {
                 return None;
             }
-            textdiff::similar_enough(&va.bags[i], &vb.bags[j])
+            textdiff::similar_enough(va.bag(i), vb.bag(j))
         }
         // Tables are few and rarely replaced outright: pair them on little evidence.
-        (Block::Table(_), Block::Table(_)) => Some(textdiff::dice(&va.bags[i], &vb.bags[j]).max(0.3)),
+        (Block::Table(_), Block::Table(_)) => Some(textdiff::dice(va.bag(i), vb.bag(j)).max(0.3)),
         (Block::Image(x), Block::Image(y)) => Some(if x.sha256 == y.sha256 {
             1.0
         } else if !x.alt.is_empty() && x.alt == y.alt {
@@ -590,8 +646,8 @@ fn story_changes(a: &Story, b: &Story, styles: &StyleTables, opt: &Options) -> V
 
     // Unpaired blocks with the same content on both sides have moved.
     let movable = |v: &View, i: usize| match &v.blocks[i] {
-        Block::Paragraph(_) => v.bags[i].len() >= MOVE_MIN_WORDS,
-        Block::Table(_) => !v.bags[i].is_empty(),
+        Block::Paragraph(_) => v.words[i] >= MOVE_MIN_WORDS,
+        Block::Table(_) => v.words[i] > 0,
         Block::Image(_) => false,
     };
     let mut waiting: HashMap<u64, Vec<usize>> = HashMap::new();
@@ -611,6 +667,11 @@ fn story_changes(a: &Story, b: &Story, styles: &StyleTables, opt: &Options) -> V
 
     let mut out: Vec<Located> = Vec::new();
     let pair = |i: usize, j: usize, moved: bool, out: &mut Vec<Located>| {
+        // Most pairs are the same block twice: nothing to find, nothing to build.
+        let same = a.blocks[i] == b.blocks[j];
+        if same && !moved {
+            return;
+        }
         let mut found = Vec::new();
         let addr = vb.addr(j);
         match (&a.blocks[i], &b.blocks[j]) {
@@ -631,7 +692,7 @@ fn story_changes(a: &Story, b: &Story, styles: &StyleTables, opt: &Options) -> V
                     c.text = Some(paragraph_line(q));
                     found.push(c);
                 }
-                if opt.styles {
+                if opt.styles && !same {
                     format_changes(p, q, &d.equal, styles, &addr, &mut found);
                 }
             }
@@ -642,7 +703,9 @@ fn story_changes(a: &Story, b: &Story, styles: &StyleTables, opt: &Options) -> V
                     c.text = Some(table_summary(t));
                     found.push(c);
                 }
-                table_changes(s, t, &addr, styles, opt, &mut found);
+                if !same {
+                    table_changes(s, t, &addr, styles, opt, &mut found);
+                }
             }
             (Block::Image(x), Block::Image(y)) => image_changes(x, y, addr, &mut found),
             _ => {}
@@ -761,7 +824,8 @@ pub fn diff(da: &Document, db: &Document, old_label: &str, new_label: &str, opt:
         }
     }
     if opt.styles {
-        let changes = style_changes(&styles);
+        // One table shared by both documents has no changes in it.
+        let changes = if Arc::ptr_eq(&da.styles, &db.styles) { Vec::new() } else { style_changes(&styles) };
         if !changes.is_empty() {
             hunks.push(Hunk { story: "styles".into(), section: None, status: None, changes });
         }

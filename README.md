@@ -243,8 +243,10 @@ Documents:
 cargo test            # unit tests, end-to-end tests, CLI tests and the corpus
 cargo clippy --all-targets
 cargo fmt
-cargo run --release --example bench            # time read / diff / render over the corpus
-cargo run --release --example bench 5 a.xlsx b.xlsx   # ... or over one pair of your own
+cargo run --release --example bench            # time read / diff / render over the workbooks of the corpus
+cargo run --release --example bench 30 docx    # ... over its documents
+cargo run --release --example bench 5 large    # ... over one large generated pair (large-docx for documents)
+cargo run --release --example bench 5 a.docx b.docx   # ... or over one pair of your own
 ```
 
 Pull requests are benchmarked against their base branch

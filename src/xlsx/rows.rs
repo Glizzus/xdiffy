@@ -550,7 +550,7 @@ mod tests {
             let Ok(bytes) = std::fs::read(&file) else { continue };
             let Ok(mut pkg) = Pkg::open(&bytes, None) else { continue };
             let names: Vec<String> =
-                pkg.zip.file_names().filter(|n| n.contains("worksheets/") && n.ends_with(".xml")).map(String::from).collect();
+                pkg.names().into_iter().filter(|n| n.contains("worksheets/") && n.ends_with(".xml")).map(String::from).collect();
             sheets.extend(names.iter().filter_map(|n| read_part(&mut pkg, n)).map(|x| x.to_vec()));
         }
         sheets

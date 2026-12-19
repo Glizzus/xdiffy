@@ -470,7 +470,7 @@ pub fn show_text(doc: &Document, o: &ShowOptions) -> String {
     if o.styles && !doc.stories.is_empty() {
         let fallback = CharFmt::default();
         let defaults = doc.styles.get(crate::docx::DEFAULTS);
-        for (key, s) in &doc.styles {
+        for (key, s) in doc.styles.iter() {
             if key == crate::docx::DEFAULTS {
                 continue;
             }

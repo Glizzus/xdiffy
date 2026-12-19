@@ -21,40 +21,144 @@ fn ideographic(c: char) -> bool {
 /// Split into words, runs of blanks, and single other characters.
 /// `don't`, `9.75` and `1,000` are one word each.
 pub fn tokens(s: &str) -> Vec<Token> {
-    let chars: Vec<(usize, char)> = s.char_indices().collect();
-    let end_of = |k: usize| chars.get(k).map_or(s.len(), |c| c.0);
-    let wordy = |c: char| c.is_alphanumeric() && !ideographic(c);
-    let mut out = Vec::new();
-    let mut k = 0;
-    while k < chars.len() {
-        let (start, c) = chars[k];
-        let mut next = k + 1;
-        let word = c.is_alphanumeric();
-        if wordy(c) {
-            loop {
-                match chars.get(next) {
-                    Some(&(_, n)) if wordy(n) => next += 1,
-                    // Joiners count only between two word characters.
-                    Some(&(_, '.' | ',' | '\'' | '’')) if chars.get(next + 1).is_some_and(|&(_, n)| wordy(n)) => next += 2,
-                    _ => break,
+    let mut out = Vec::with_capacity(s.len() / 3);
+    scan(s, |t| out.push(t));
+    out
+}
+
+/// What kind of character starts at byte `i`, and how many bytes it takes.
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    /// A letter or digit that joins its neighbours into a word.
+    Wordy,
+    /// A letter of a script written without spaces: a word of its own.
+    Lone,
+    Blank,
+    Other,
+}
+
+/// The kind of every ASCII character.
+const ASCII: [Kind; 128] = {
+    let mut table = [Kind::Other; 128];
+    let mut b = 0;
+    while b < 128 {
+        if (b as u8).is_ascii_alphanumeric() {
+            table[b] = Kind::Wordy;
+        } else if matches!(b, 9..=13 | 32) {
+            table[b] = Kind::Blank;
+        }
+        b += 1;
+    }
+    table
+};
+
+#[inline]
+fn kind_at(s: &str, i: usize) -> (Kind, usize) {
+    let b = s.as_bytes()[i];
+    // Nearly all text is ASCII: no need to decode it.
+    if b < 0x80 {
+        return (ASCII[b as usize], 1);
+    }
+    let c = s[i..].chars().next().unwrap_or(' ');
+    let kind = if c.is_alphanumeric() {
+        if ideographic(c) { Kind::Lone } else { Kind::Wordy }
+    } else if c.is_whitespace() {
+        Kind::Blank
+    } else {
+        Kind::Other
+    };
+    (kind, c.len_utf8())
+}
+
+/// Hand every token of `s` to `f`, in order.
+#[inline]
+fn scan(s: &str, mut f: impl FnMut(Token)) {
+    let (bytes, n) = (s.as_bytes(), s.len());
+    let mut i = 0;
+    while i < n {
+        let start = i;
+        let (kind, len) = kind_at(s, i);
+        i += len;
+        match kind {
+            Kind::Wordy => {
+                while i < n {
+                    let (next, len) = kind_at(s, i);
+                    if next == Kind::Wordy {
+                        i += len;
+                        continue;
+                    }
+                    // Joiners (. , ' ’) count only between two word characters.
+                    let joiner = match bytes[i] {
+                        b'.' | b',' | b'\'' => 1,
+                        0xE2 if bytes[i..].starts_with("’".as_bytes()) => 3,
+                        _ => 0,
+                    };
+                    if joiner == 0 || i + joiner >= n {
+                        break;
+                    }
+                    let (after, len) = kind_at(s, i + joiner);
+                    if after != Kind::Wordy {
+                        break;
+                    }
+                    i += joiner + len;
                 }
             }
-        } else if c.is_whitespace() {
-            while chars.get(next).is_some_and(|&(_, n)| n.is_whitespace()) {
-                next += 1;
+            Kind::Blank => {
+                while i < n {
+                    let (next, len) = kind_at(s, i);
+                    if next != Kind::Blank {
+                        break;
+                    }
+                    i += len;
+                }
             }
+            Kind::Lone | Kind::Other => {}
         }
-        out.push(Token { start, end: end_of(next), word });
-        k = next;
+        f(Token { start, end: i, word: matches!(kind, Kind::Wordy | Kind::Lone) });
     }
-    out
+}
+
+/// Hand the hash of every word of `s`, case folded, to `f`.
+#[inline]
+fn word_hashes(s: &str, mut f: impl FnMut(u64)) {
+    scan(s, |t| {
+        if t.word {
+            let word = &s[t.start..t.end];
+            // For an ASCII word, the same hash as the general one, without building the lower-case word.
+            let mut h = 0xcbf2_9ce4_8422_2325u64;
+            let mut ascii = true;
+            for b in word.bytes() {
+                if b >= 0x80 {
+                    ascii = false;
+                    break;
+                }
+                h = (h ^ u64::from(b.to_ascii_lowercase())).wrapping_mul(0x0100_0000_01b3);
+            }
+            f(if ascii { h } else { fnv(word.to_lowercase().as_bytes()) });
+        }
+    });
 }
 
 /// The words of `s` as a sorted bag of hashes, case folded.
 pub fn bag(s: &str) -> Vec<u64> {
-    let mut out: Vec<u64> = tokens(s).iter().filter(|t| t.word).map(|t| fnv(s[t.start..t.end].to_lowercase().as_bytes())).collect();
+    let mut out: Vec<u64> = Vec::with_capacity(s.len() / 6 + 1);
+    word_hashes(s, |h| out.push(h));
     out.sort_unstable();
     out
+}
+
+/// One number for the bag of `s`, and how many words it holds: equal for two
+/// texts exactly when their bags are (short of a collision), and found without
+/// building the bag.
+pub fn bag_signature(s: &str) -> (u64, usize) {
+    let (mut sum, mut words) = (0u64, 0usize);
+    word_hashes(s, |h| {
+        // Mixed before adding up, so that the sum does not come out alike for different words.
+        let h = (h ^ (h >> 31)).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        sum = sum.wrapping_add(h ^ (h >> 29));
+        words += 1;
+    });
+    (sum.wrapping_add(words as u64).max(1), words)
 }
 
 /// Dice coefficient of two sorted bags: 1 for the same words, 0 for none shared.
@@ -196,6 +300,78 @@ mod tests {
                 Op::Insert => format!("{{+{}+}}", s.text),
             })
             .collect()
+    }
+
+    /// The tokenizer as it was first written, character by character: the fast one must agree with it.
+    fn tokens_plainly(s: &str) -> Vec<Token> {
+        let chars: Vec<(usize, char)> = s.char_indices().collect();
+        let end_of = |k: usize| chars.get(k).map_or(s.len(), |c| c.0);
+        let wordy = |c: char| c.is_alphanumeric() && !ideographic(c);
+        let (mut out, mut k) = (Vec::new(), 0);
+        while k < chars.len() {
+            let (start, c) = chars[k];
+            let mut next = k + 1;
+            if wordy(c) {
+                loop {
+                    match chars.get(next) {
+                        Some(&(_, n)) if wordy(n) => next += 1,
+                        Some(&(_, '.' | ',' | '\'' | '’')) if chars.get(next + 1).is_some_and(|&(_, n)| wordy(n)) => next += 2,
+                        _ => break,
+                    }
+                }
+            } else if c.is_whitespace() {
+                while chars.get(next).is_some_and(|&(_, n)| n.is_whitespace()) {
+                    next += 1;
+                }
+            }
+            out.push(Token { start, end: end_of(next), word: c.is_alphanumeric() });
+            k = next;
+        }
+        out
+    }
+
+    #[test]
+    fn fast_tokenizer_agrees_with_the_plain_one() {
+        let samples = [
+            "",
+            " ",
+            "a",
+            "The deadline is Friday 14 March.",
+            "don't, 9.75 and 1,000. e.g. x",
+            "it’s  a\u{a0}test…",
+            "naïve café — Ärger; ÜBER",
+            "東京に行く and 한국어 text",
+            "tab\there\nnew\u{b}line\r\n",
+            "a.b.c. .5 5. 'q' ’r’ x’",
+            "مملكة إسبانيا (Reino de España)",
+            "end.",
+            "x,",
+            "1,",
+            "\u{85}next\u{2028}line 𝒳𝒴 a𠀀b",
+        ];
+        for s in samples {
+            assert_eq!(tokens(s), tokens_plainly(s), "{s:?}");
+        }
+        // And on every prefix and suffix of a mixed string, to hit all the boundaries.
+        let mixed = "a’b 9.7,x…東 é'e\u{a0}. z";
+        for (at, _) in mixed.char_indices() {
+            assert_eq!(tokens(&mixed[at..]), tokens_plainly(&mixed[at..]));
+            assert_eq!(tokens(&mixed[..at]), tokens_plainly(&mixed[..at]));
+        }
+    }
+
+    #[test]
+    fn bags_fold_case_the_same_way_for_any_script() {
+        // The ASCII shortcut must hash like the general path.
+        assert_eq!(bag("Deadline FRIDAY"), bag("deadline friday"));
+        assert_eq!(bag("Ärger ÜBER"), bag("ärger über"));
+        let word = "MileStone";
+        assert_eq!(bag(word), vec![fnv(word.to_lowercase().as_bytes())]);
+        assert_eq!(tokens("a, b").len(), 4);
+        assert_eq!(bag_signature("Friday the DEADLINE"), bag_signature("deadline, friday: the"));
+        assert_ne!(bag_signature("deadline friday"), bag_signature("deadline friday friday"));
+        assert_eq!(bag_signature("  ...  ").1, 0);
+        assert_eq!(tokens("1,000 don't x.").iter().filter(|t| t.word).count(), 3);
     }
 
     #[test]

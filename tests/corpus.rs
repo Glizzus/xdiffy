@@ -209,6 +209,10 @@ fn doc_case(dir: &Path, name: &str, opt: &Options, problems: &mut Vec<String>, c
         doc
     };
     let (a, b) = (read("old.docx"), read("new.docx"));
+    // Reading the two together shares parts between them, and must not change what is read.
+    let (old, new) = (std::fs::read(dir.join("old.docx")).unwrap(), std::fs::read(dir.join("new.docx")).unwrap());
+    let (pa, pb) = xdiffy::docx::read_pair(&old, &new);
+    assert!(pa.unwrap() == a && pb.unwrap() == b, "{name}: read as a pair differs from read one by one");
     let d = xdiffy::diff::doc::diff(&a, &b, "old.docx", "new.docx", opt);
     if check {
         doc_invariants(&a, &b, &d, opt, problems);

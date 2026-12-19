@@ -23,8 +23,10 @@ TOLERANCE = float(os.environ.get("BENCH_TOLERANCE", "20"))
 ROUNDS = int(os.environ.get("BENCH_ROUNDS", "5"))
 # name, arguments of the bench example, what it measures
 BENCHMARKS = [
-    ("corpus", ["30"], "average over the pairs in tests/corpus"),
-    ("large", ["5", "large"], "one generated pair, 3 sheets x 12,000 rows"),
+    ("corpus", ["30"], "average over the workbook pairs in tests/corpus"),
+    ("large", ["5", "large"], "one generated pair of workbooks, 3 sheets x 12,000 rows"),
+    ("docx", ["30", "docx"], "average over the document pairs in tests/corpus"),
+    ("large-docx", ["5", "large-docx"], "one generated pair of documents, 4,000 paragraphs and 10 tables"),
 ]
 PHASES = ["read", "diff", "render", "total"]
 # A phase that is a sliver of the run is all noise: report it, do not judge it.

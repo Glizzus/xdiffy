@@ -10,7 +10,8 @@ pub struct Document {
     /// Body first, then headers and footers, footnotes, endnotes, comments.
     pub stories: Vec<Story>,
     /// Resolved definitions of the styles the document uses, by lower-cased name.
-    pub styles: BTreeMap<String, StyleDef>,
+    /// Shared by the two documents of a pair that define and use the same styles.
+    pub styles: Arc<BTreeMap<String, StyleDef>>,
     /// Page setup of each section: `page size`, `orientation`, `margins`, ...
     pub page: Vec<(String, String)>,
     /// Tracked changes still awaiting a decision. The text is read as if all were accepted.
@@ -172,6 +173,10 @@ impl CharFmt {
     }
 
     pub fn diff(&self, other: &CharFmt) -> Vec<(&'static str, String, String)> {
+        // Nearly always the two are the same: no need to spell out every property to find that out.
+        if self == other {
+            return Vec::new();
+        }
         changed(self.props(), other.props())
     }
 
@@ -217,6 +222,9 @@ impl ParaFmt {
     }
 
     pub fn diff(&self, other: &ParaFmt) -> Vec<(&'static str, String, String)> {
+        if self == other {
+            return Vec::new();
+        }
         changed(self.props(), other.props())
     }
 

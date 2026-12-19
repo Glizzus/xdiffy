@@ -15,7 +15,13 @@ const VOLATILE: [&str; 12] =
 const TITLE_CHARS: usize = 60;
 
 pub(super) fn clip_title(s: &str) -> String {
-    let flat = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut flat = String::with_capacity(s.len());
+    for word in s.split_whitespace() {
+        if !flat.is_empty() {
+            flat.push(' ');
+        }
+        flat.push_str(word);
+    }
     if flat.chars().count() <= TITLE_CHARS { flat } else { format!("{}…", flat.chars().take(TITLE_CHARS).collect::<String>().trim_end()) }
 }
 
@@ -47,7 +53,7 @@ struct Builder<'n> {
     spans: Vec<Span>,
     images: Vec<Image>,
     /// Text boxes anchored in the paragraph; their content follows it.
-    boxes: Vec<&'n Node>,
+    boxes: Vec<Node<'n>>,
 }
 
 impl Builder<'_> {
@@ -65,9 +71,9 @@ impl Builder<'_> {
 }
 
 /// Descendants called `name`, not looking inside one another.
-fn collect<'n>(n: &'n Node, name: &str, out: &mut Vec<&'n Node>) {
-    for c in &n.children {
-        if c.name == name {
+fn collect<'n>(n: Node<'n>, name: &str, out: &mut Vec<Node<'n>>) {
+    for c in n.children() {
+        if c.name() == name {
             out.push(c);
         } else {
             collect(c, name, out);
@@ -76,7 +82,7 @@ fn collect<'n>(n: &'n Node, name: &str, out: &mut Vec<&'n Node>) {
 }
 
 /// The branch of an `mc:AlternateContent` to read: the modern one when there is one.
-fn alternate(n: &Node) -> Option<&Node> {
+fn alternate(n: Node) -> Option<Node> {
     n.child("mc:Choice").or_else(|| n.child("mc:Fallback"))
 }
 
@@ -118,9 +124,9 @@ impl<'c, 'p, 'n> Walker<'c, 'p, 'n> {
     }
 
     /// Block-level content of `parent`.
-    pub fn blocks_of(&mut self, parent: &'n Node) {
-        for c in &parent.children {
-            match c.name.as_str() {
+    pub fn blocks_of(&mut self, parent: Node<'n>) {
+        for c in parent.children() {
+            match c.name() {
                 "w:p" => self.paragraph(c),
                 "w:tbl" => self.table(c),
                 "w:sdt" | "w:sdtContent" | "w:customXml" | "w:moveTo" => self.blocks_of(c),
@@ -153,9 +159,9 @@ impl<'c, 'p, 'n> Walker<'c, 'p, 'n> {
         }
     }
 
-    fn comment_range(&mut self, n: &Node) {
+    fn comment_range(&mut self, n: Node) {
         let Some(id) = n.attr("w:id") else { return };
-        if n.name == "w:commentRangeStart" {
+        if n.name() == "w:commentRangeStart" {
             self.cx.saw_comment(id);
             self.open_comments.push((id.to_string(), String::new()));
         } else if let Some(at) = self.open_comments.iter().position(|(open, _)| open == id) {
@@ -181,7 +187,7 @@ impl<'c, 'p, 'n> Walker<'c, 'p, 'n> {
         }
     }
 
-    fn paragraph(&mut self, p: &'n Node) {
+    fn paragraph(&mut self, p: Node<'n>) {
         let ppr = p.child("w:pPr");
         let direct = ppr.map(PPr::parse).unwrap_or_default();
         let ps = self.cx.para_style(direct.style.as_deref(), self.tables.last().and_then(|t| t.as_deref()));
@@ -254,9 +260,9 @@ impl<'c, 'p, 'n> Walker<'c, 'p, 'n> {
     }
 
     /// Run-level content of `parent`, which is a paragraph or something inside one.
-    fn inline(&mut self, parent: &'n Node, ps: &Arc<super::ParaStyle>, b: &mut Builder<'n>, link: Option<&str>) {
-        for c in &parent.children {
-            match c.name.as_str() {
+    fn inline(&mut self, parent: Node<'n>, ps: &Arc<super::ParaStyle>, b: &mut Builder<'n>, link: Option<&str>) {
+        for c in parent.children() {
+            match c.name() {
                 "w:r" => self.run(c, ps, b, link),
                 "w:hyperlink" => {
                     let target = c.attr("r:id").and_then(|id| self.part.rels.iter().find(|r| r.id == id)).map(|r| r.target.clone());
@@ -294,7 +300,7 @@ impl<'c, 'p, 'n> Walker<'c, 'p, 'n> {
                 "m:oMath" | "m:oMathPara" => {
                     let mut parts = Vec::new();
                     collect(c, "m:t", &mut parts);
-                    let math: String = parts.iter().map(|t| t.text.as_str()).collect();
+                    let math: String = parts.iter().map(|t| t.text()).collect();
                     let (fmt, style) = self.cx.run_fmt(ps, None, link);
                     self.text(b, &math, &fmt, &style);
                 }
@@ -304,7 +310,7 @@ impl<'c, 'p, 'n> Walker<'c, 'p, 'n> {
         }
     }
 
-    fn run(&mut self, r: &'n Node, ps: &Arc<super::ParaStyle>, b: &mut Builder<'n>, link: Option<&str>) {
+    fn run(&mut self, r: Node<'n>, ps: &Arc<super::ParaStyle>, b: &mut Builder<'n>, link: Option<&str>) {
         let rpr = r.child("w:rPr");
         if rpr.is_some_and(|p| p.child("w:rPrChange").is_some()) {
             self.cx.tracked.formatting += 1;
@@ -314,10 +320,10 @@ impl<'c, 'p, 'n> Walker<'c, 'p, 'n> {
         self.run_content(r, ps, b, &fmt, &style);
     }
 
-    fn run_content(&mut self, r: &'n Node, ps: &Arc<super::ParaStyle>, b: &mut Builder<'n>, fmt: &Arc<CharFmt>, style: &Option<Arc<str>>) {
-        for c in &r.children {
-            match c.name.as_str() {
-                "w:t" => self.text(b, &c.text, fmt, style),
+    fn run_content(&mut self, r: Node<'n>, ps: &Arc<super::ParaStyle>, b: &mut Builder<'n>, fmt: &Arc<CharFmt>, style: &Option<Arc<str>>) {
+        for c in r.children() {
+            match c.name() {
+                "w:t" => self.text(b, c.text(), fmt, style),
                 "w:tab" | "w:ptab" => self.text(b, "\t", fmt, style),
                 "w:br" => match c.attr("w:type") {
                     Some("page") => self.text(b, "[page break]", fmt, style),
@@ -359,11 +365,11 @@ impl<'c, 'p, 'n> Walker<'c, 'p, 'n> {
                 },
                 "w:instrText" => {
                     if let Some(f) = self.fields.last_mut().filter(|f| !f.in_result) {
-                        f.instr.push_str(&c.text);
+                        f.instr.push_str(c.text());
                     }
                 }
                 "w:footnoteReference" | "w:endnoteReference" => {
-                    let foot = c.name == "w:footnoteReference";
+                    let foot = c.name() == "w:footnoteReference";
                     if let Some(id) = c.attr("w:id").filter(|_| !self.notes) {
                         let seen = if foot { &mut self.cx.footnotes } else { &mut self.cx.endnotes };
                         if !seen.iter().any(|s| s == id) {
@@ -405,8 +411,8 @@ impl<'c, 'p, 'n> Walker<'c, 'p, 'n> {
         image
     }
 
-    fn drawing(&mut self, d: &'n Node, b: &mut Builder<'n>) {
-        for frame in d.children.iter().filter(|c| matches!(c.name.as_str(), "wp:inline" | "wp:anchor")) {
+    fn drawing(&mut self, d: Node<'n>, b: &mut Builder<'n>) {
+        for frame in d.children().filter(|c| matches!(c.name(), "wp:inline" | "wp:anchor")) {
             let Some(blip) = frame.find("a:blip") else {
                 collect(frame, "w:txbxContent", &mut b.boxes);
                 continue;
@@ -422,13 +428,13 @@ impl<'c, 'p, 'n> Walker<'c, 'p, 'n> {
                 let emu = |a: &str| extent.attr(a).and_then(|v| v.parse().ok()).unwrap_or(0);
                 (image.width, image.height) = (emu("cx"), emu("cy"));
             }
-            image.placement = if frame.name == "wp:inline" { "inline".to_string() } else { floating(frame) };
+            image.placement = if frame.name() == "wp:inline" { "inline".to_string() } else { floating(frame) };
             b.images.push(image);
         }
     }
 
     /// Legacy (VML) pictures and text boxes.
-    fn vml(&mut self, pict: &'n Node, b: &mut Builder<'n>) {
+    fn vml(&mut self, pict: Node<'n>, b: &mut Builder<'n>) {
         let mut data = Vec::new();
         collect(pict, "v:imagedata", &mut data);
         for d in data {
@@ -450,7 +456,7 @@ impl<'c, 'p, 'n> Walker<'c, 'p, 'n> {
         collect(pict, "w:txbxContent", &mut b.boxes);
     }
 
-    fn table(&mut self, tbl: &'n Node) {
+    fn table(&mut self, tbl: Node<'n>) {
         let mut table = Table::default();
         let style = tbl.child("w:tblPr").and_then(|p| p.val("w:tblStyle")).map(str::to_string);
         self.tables.push(style.or_else(|| self.cx.default_table()));
@@ -459,9 +465,9 @@ impl<'c, 'p, 'n> Walker<'c, 'p, 'n> {
         self.blocks.push(Block::Table(table));
     }
 
-    fn rows(&mut self, parent: &'n Node, table: &mut Table) {
-        for c in &parent.children {
-            match c.name.as_str() {
+    fn rows(&mut self, parent: Node<'n>, table: &mut Table) {
+        for c in parent.children() {
+            match c.name() {
                 "w:tr" => {
                     let pr = c.child("w:trPr");
                     if pr.is_some_and(|p| p.child("w:del").is_some()) {
@@ -482,9 +488,9 @@ impl<'c, 'p, 'n> Walker<'c, 'p, 'n> {
         }
     }
 
-    fn cells(&mut self, parent: &'n Node, col: &mut usize, row: &mut Vec<Cell>) {
-        for c in &parent.children {
-            match c.name.as_str() {
+    fn cells(&mut self, parent: Node<'n>, col: &mut usize, row: &mut Vec<Cell>) {
+        for c in parent.children() {
+            match c.name() {
                 "w:tc" => {
                     let span = c.child("w:tcPr").and_then(|p| p.val("w:gridSpan")).and_then(|v| v.parse().ok()).unwrap_or(1).max(1);
                     let outer = (std::mem::take(&mut self.blocks), std::mem::take(&mut self.sections), self.carry.take());
@@ -531,9 +537,9 @@ impl<'c, 'p, 'n> Walker<'c, 'p, 'n> {
 }
 
 /// How a floating picture sits in the text.
-fn floating(anchor: &Node) -> String {
-    let wrap = anchor.children.iter().find_map(|c| {
-        Some(match c.name.as_str() {
+fn floating(anchor: Node) -> String {
+    let wrap = anchor.children().find_map(|c| {
+        Some(match c.name() {
             "wp:wrapSquare" => "square wrap",
             "wp:wrapTight" => "tight wrap",
             "wp:wrapThrough" => "through wrap",
@@ -547,9 +553,9 @@ fn floating(anchor: &Node) -> String {
     let offset = |axis: &str| -> Option<String> {
         let pos = anchor.child(axis)?;
         if let Some(align) = pos.child("wp:align") {
-            return Some(align.text.trim().to_string());
+            return Some(align.text().trim().to_string());
         }
-        let emu: i64 = pos.child("wp:posOffset")?.text.trim().parse().ok()?;
+        let emu: i64 = pos.child("wp:posOffset")?.text().trim().parse().ok()?;
         Some(format!("{:.2} cm from {}", emu as f64 / 360_000.0, pos.attr("relativeFrom").unwrap_or("column")))
     };
     if let (Some(h), Some(v)) = (offset("wp:positionH"), offset("wp:positionV")) {

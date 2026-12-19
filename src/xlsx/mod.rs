@@ -360,8 +360,8 @@ fn read_with<'a>(bytes: &'a [u8], cache: Option<&'a Mutex<PartCache<'a>>>, threa
 
     // Embedded objects: hash them so image/chart swaps are visible.
     let embedded: Vec<String> = zip
-        .zip
-        .file_names()
+        .names()
+        .into_iter()
         .filter(|n| {
             (n.starts_with("xl/media/") || n.starts_with("xl/charts/") || n.starts_with("xl/drawings/") || n.starts_with("xl/embeddings/"))
                 && !n.contains("/_rels/")

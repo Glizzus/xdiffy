@@ -284,8 +284,9 @@ fn run() -> Result<ExitCode, String> {
         if !cli.diff.sheets.is_empty() {
             return Err("--sheet applies to workbooks, and these are documents".into());
         }
-        let da = xdiffy::docx::read(&a).map_err(|e| format!("{old}: {e}"))?;
-        let db = xdiffy::docx::read(&b).map_err(|e| format!("{new}: {e}"))?;
+        let (da, db) = xdiffy::docx::read_pair(&a, &b);
+        let da = da.map_err(|e| format!("{old}: {e}"))?;
+        let db = db.map_err(|e| format!("{new}: {e}"))?;
         let d = diff::doc::diff(&da, &db, &old_label, &new_label, &cli.diff);
         if !cli.quiet {
             cli.render.max_changes = cli.max_changes.unwrap_or(if cli.format == "markdown" { 150 } else { 0 });
