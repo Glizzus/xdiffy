@@ -1,0 +1,11 @@
+{
+  "description": "A column heading renamed.",
+  "args": [],
+  "expect": [
+    "~ table 1 R1C3: [-Price-]{+Unit price+}",
+    "table cells: 1 changed"
+  ],
+  "absent": [
+    "column"
+  ]
+}

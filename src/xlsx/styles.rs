@@ -1,7 +1,7 @@
 //! styles.xml + theme -> resolved `Style`s.
 
-use super::xml::{attr, attr_bool, attr_num, flag};
 use crate::model::Style;
+use crate::ooxml::xml::{attr, attr_bool, attr_num, flag};
 use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
 use std::collections::HashMap;

@@ -1,0 +1,12 @@
+{
+  "description": "A bullet added in the middle of a list.",
+  "args": [],
+  "expect": [
+    "paragraphs: 1 added",
+    "+ ¶5: • Take a full backup of the new system."
+  ],
+  "absent": [
+    "~",
+    "format"
+  ]
+}

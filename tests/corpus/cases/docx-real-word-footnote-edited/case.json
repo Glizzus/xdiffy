@@ -1,0 +1,13 @@
+{
+  "description": "A Word document with two footnotes; one word of the first footnote is changed.",
+  "args": [],
+  "expect": [
+    "paragraphs: 1 changed",
+    "@@ footnotes @@",
+    "~ ¶1: A tachyon walks into a [-bar-]{+café+}."
+  ],
+  "absent": [
+    "body",
+    "format"
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "description": "A word in a footnote made italic.",
+  "args": [],
+  "expect": [
+    "@@ footnotes @@",
+    "~ format ¶1 \"approval\": italic off → on"
+  ],
+  "absent": []
+}

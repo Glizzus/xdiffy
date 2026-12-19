@@ -1,0 +1,19 @@
+{
+  "description": "A contract revised: the fee raised and emphasised, a service added to the list, a response time changed, the notice period extended, and a reviewer's comment.",
+  "args": [],
+  "expect": [
+    "paragraphs: 3 changed, 2 added",
+    "table cells: 1 changed",
+    "@@ body › 1 Services @@",
+    "+ ¶7: #. Quarterly security review of the platform.",
+    "@@ body › 2 Fees @@",
+    "[-4,500-]{+4,950+}",
+    "~ table 1 R3C2: [-2-]{+1+} working [-days-]{+day+}",
+    "@@ body › 3 Term and termination @@",
+    "[-30-]{+90+} days written notice",
+    "@@ header @@",
+    "~ ¶1: Draft [-1-]{+2+} — for discussion",
+    "@@ comments (added) › Dana Reviewer on \"90 days\" @@"
+  ],
+  "absent": []
+}

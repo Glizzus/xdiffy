@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+paragraphs: 1 changed · tracked changes pending: 0 → 1 (1 insertion)
+
+@@ body › 1 Scope @@
+~ ¶4: The project covers the billing system{+, the data warehouse+} and the customer portal.

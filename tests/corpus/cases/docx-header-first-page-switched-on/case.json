@@ -1,0 +1,9 @@
+{
+  "description": "\"Different first page\" switched on: the first-page header, already in the file, starts to show.",
+  "args": [],
+  "expect": [
+    "@@ first-page header (added) @@",
+    "+ ¶1: Acme Ltd — Project Office"
+  ],
+  "absent": []
+}

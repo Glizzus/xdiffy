@@ -1,0 +1,12 @@
+{
+  "description": "A Word document holding one small picture; the picture file is swapped for another.",
+  "args": [],
+  "expect": [
+    "images: 1 changed",
+    "~ image 1: content png 110 bytes sha256:833ba5e2058b → png 74 bytes sha256:"
+  ],
+  "absent": [
+    "size",
+    "paragraphs"
+  ]
+}

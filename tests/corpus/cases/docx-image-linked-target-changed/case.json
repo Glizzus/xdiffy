@@ -1,0 +1,8 @@
+{
+  "description": "A linked (not embedded) picture points at another file.",
+  "args": [],
+  "expect": [
+    "~ image 1 \"Chart\": content linked https://example.com/chart-q1.png → linked https://example.com/chart-q2.png"
+  ],
+  "absent": []
+}

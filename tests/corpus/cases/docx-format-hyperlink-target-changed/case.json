@@ -1,0 +1,10 @@
+{
+  "description": "A hyperlink points somewhere else; its text is the same.",
+  "args": [],
+  "expect": [
+    "~ format ¶1 \"the project wiki\": link https://wiki.example.com/plan → https://wiki.example.com/plan-v2"
+  ],
+  "absent": [
+    "paragraphs"
+  ]
+}

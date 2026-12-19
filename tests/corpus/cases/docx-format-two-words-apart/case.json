@@ -1,0 +1,10 @@
+{
+  "description": "Two words far apart made bold: two changes.",
+  "args": [],
+  "expect": [
+    "~ format ¶7 \"deadline\": bold off → on",
+    "~ format ¶7 \"Friday\": bold off → on",
+    "formatting: 2 changes"
+  ],
+  "absent": []
+}

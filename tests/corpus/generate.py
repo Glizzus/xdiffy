@@ -4,7 +4,9 @@
     python tests/corpus/generate.py            # (re)write every case
     python tests/corpus/generate.py structure  # only cases whose name contains "structure"
 
-Requires openpyxl. Output is byte-stable (fixed timestamps), so regenerating
+Requires openpyxl for the workbooks. The Word documents (docx-* cases) come from
+docx_cases.py, which this script runs too and which needs no library, so
+`python tests/corpus/docx_cases.py` regenerates those alone. Output is byte-stable (fixed timestamps), so regenerating
 does not churn git. Each case is a directory under cases/ holding:
 
     old.xlsx, new.xlsx   the pair to compare
@@ -916,7 +918,8 @@ def main():
     assert len(names) == len(set(names)), "duplicate case names"
     os.makedirs(CASES, exist_ok=True)
     if not only:
-        for stale in sorted(set(os.listdir(CASES)) - set(names)):
+        # docx-* cases belong to docx_cases.py, which is run below.
+        for stale in sorted(d for d in set(os.listdir(CASES)) - set(names) if not d.startswith("docx-")):
             shutil.rmtree(os.path.join(CASES, stale))
             print("removed stale case", stale)
     for c in REGISTRY:
@@ -943,6 +946,10 @@ def main():
         json.dump(manifest, f, indent=2)
         f.write("\n")
     print(f"{len(REGISTRY)} cases, {len(INVALID_FILES)} invalid files")
+    # The Word documents are written by hand as XML and need no library: see docx_cases.py.
+    import docx_cases
+
+    print(f"{docx_cases.write(only)} docx cases, {len(docx_cases.INVALID_FILES)} invalid files")
 
 
 if __name__ == "__main__":

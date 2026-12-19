@@ -1,0 +1,11 @@
+{
+  "description": "A different first-page header, edited.",
+  "args": [],
+  "expect": [
+    "@@ first-page header @@",
+    "[-Project-]{+Programme+} Office"
+  ],
+  "absent": [
+    "@@ header @@"
+  ]
+}

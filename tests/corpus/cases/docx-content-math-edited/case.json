@@ -1,0 +1,8 @@
+{
+  "description": "An equation changes.",
+  "args": [],
+  "expect": [
+    "Total: a+b=[-c-]{+d+}"
+  ],
+  "absent": []
+}

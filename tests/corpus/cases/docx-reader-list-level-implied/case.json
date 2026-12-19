@@ -1,0 +1,11 @@
+{
+  "description": "A first-level list item with its level written out on one side and left to default on the other.",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@",
+    "tracked"
+  ]
+}

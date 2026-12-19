@@ -1,0 +1,11 @@
+{
+  "description": "Two footnotes with other ids, stored in the opposite order in the footnotes part.",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@",
+    "tracked"
+  ]
+}

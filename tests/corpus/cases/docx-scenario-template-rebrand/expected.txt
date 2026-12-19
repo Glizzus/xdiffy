@@ -1,0 +1,13 @@
+--- old.docx
++++ new.docx
+images: 1 changed · styles: 2 changes · page setup: 1 change
+
+@@ document @@
+~ margins: top 2.54 right 2.54 bottom 2.54 left 2.54 cm → top 2.54 right 3.18 bottom 2.54 left 3.18 cm
+
+@@ styles @@
+~ style heading 1: font Calibri Light → Georgia; color 2F5496 → 006644
+~ style Title: font Calibri Light → Georgia; color auto → 006644
+
+@@ header @@
+~ image 1 "Company logo": content png 74 bytes sha256:06f0c5e9c119 → png 79 bytes sha256:70db43941878

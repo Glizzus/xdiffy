@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+images: 1 changed
+
+@@ body @@
+~ image 1: size 0.26×0.26 cm → 0.53×0.53 cm

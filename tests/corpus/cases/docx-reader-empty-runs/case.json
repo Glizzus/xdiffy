@@ -1,0 +1,11 @@
+{
+  "description": "Empty runs, runs holding only properties, and empty text elements scattered through a paragraph.",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@",
+    "tracked"
+  ]
+}

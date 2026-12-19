@@ -1,0 +1,10 @@
+{
+  "description": "Two neighbouring words replaced: reported as one phrase, not as two changes split by a space.",
+  "args": [],
+  "expect": [
+    "~ ¶1: The core team consists of [-four engineers-]{+six developers+} and one project manager."
+  ],
+  "absent": [
+    "[-four-]"
+  ]
+}

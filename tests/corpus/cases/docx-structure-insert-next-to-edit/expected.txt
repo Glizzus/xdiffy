@@ -1,0 +1,7 @@
+--- old.docx
++++ new.docx
+paragraphs: 1 changed, 1 added
+
+@@ body › 2 Timeline @@
++ ¶7: The core team consists of four engineers and one project manager.
+~ ¶8: The deadline for the first milestone is [-Friday-]{+Monday+} 14 March.

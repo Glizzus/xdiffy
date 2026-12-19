@@ -1,0 +1,8 @@
+{
+  "description": "One word in a cell made italic.",
+  "args": [],
+  "expect": [
+    "~ format table 1 R2C1 \"standard\": italic off → on"
+  ],
+  "absent": []
+}

@@ -1,0 +1,12 @@
+{
+  "description": "A picture added.",
+  "args": [],
+  "expect": [
+    "images: 1 added",
+    "+ image 1: \"Company logo\" png 74 bytes sha256:",
+    "4.00×3.00 cm, inline"
+  ],
+  "absent": [
+    "paragraphs"
+  ]
+}

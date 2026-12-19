@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+formatting: 1 change
+
+@@ body @@
+~ format ¶1 "the project wiki": underline none → single; color auto → 0563C1; link none → https://wiki.example.com/plan

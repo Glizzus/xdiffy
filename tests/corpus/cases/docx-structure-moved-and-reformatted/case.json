@@ -1,0 +1,11 @@
+{
+  "description": "A paragraph moved and made bold: one move, one formatting change.",
+  "args": [],
+  "expect": [
+    "paragraphs: 1 moved",
+    "formatting: 1 change",
+    "> ¶10 (moved from ¶4): The project covers the billing system and the customer portal.",
+    "~ format ¶10: bold off → on"
+  ],
+  "absent": []
+}

@@ -1,0 +1,22 @@
+--- old.docx
++++ new.docx
+paragraphs: 11 added
+
+@@ body (added) @@
++ ¶1: Migration Plan
++ ¶2: This plan describes how the migration will be carried out and who is responsible for each step.
+
+@@ body (added) › 1 Scope @@
++ ¶3: 1 Scope
++ ¶4: The project covers the billing system and the customer portal.
++ ¶5: Reporting dashboards are out of scope for this phase.
+
+@@ body (added) › 2 Timeline @@
++ ¶6: 2 Timeline
++ ¶7: The deadline for the first milestone is Friday 14 March.
++ ¶8: Progress is reviewed every two weeks by the steering committee.
+
+@@ body (added) › 3 Risks @@
++ ¶9: 3 Risks
++ ¶10: The main risk is a delay in the delivery of the new servers.
++ ¶11: The approved budget is 120,000 euros including contingency.

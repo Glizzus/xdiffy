@@ -1,0 +1,11 @@
+{
+  "description": "Characters written literally on one side and as numeric character references on the other.",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@",
+    "tracked"
+  ]
+}

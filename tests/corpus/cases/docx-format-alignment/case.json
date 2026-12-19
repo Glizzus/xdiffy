@@ -1,0 +1,9 @@
+{
+  "description": "A paragraph centred.",
+  "args": [],
+  "expect": [
+    "~ format ¶7: align left → center",
+    "formatting: 1 change"
+  ],
+  "absent": []
+}

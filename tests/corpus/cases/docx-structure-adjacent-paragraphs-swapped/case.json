@@ -1,0 +1,12 @@
+{
+  "description": "Two neighbouring paragraphs trade places: one of them moved.",
+  "args": [],
+  "expect": [
+    "paragraphs: 1 moved",
+    "(moved from ¶"
+  ],
+  "absent": [
+    "+ ¶",
+    "- ¶"
+  ]
+}

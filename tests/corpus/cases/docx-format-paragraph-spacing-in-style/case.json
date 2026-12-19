@@ -1,0 +1,12 @@
+{
+  "description": "Paragraph spacing changed in the Normal style: once, under styles.",
+  "args": [],
+  "expect": [
+    "~ style Normal: space-after 8pt → 0pt",
+    "styles: 1 change"
+  ],
+  "absent": [
+    "format ¶",
+    "List Paragraph"
+  ]
+}

@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+paragraphs: 1 moved · tracked changes pending: 0 → 1 (1 move)
+
+@@ body @@
+> ¶3 (moved from ¶2): The project covers the billing system and the customer portal.

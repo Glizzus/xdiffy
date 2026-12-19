@@ -1,0 +1,11 @@
+{
+  "description": "A picture sitting in a paragraph of text is replaced; the text is untouched.",
+  "args": [],
+  "expect": [
+    "images: 1 changed",
+    "~ image 1 \"Company logo\": content"
+  ],
+  "absent": [
+    "paragraphs"
+  ]
+}

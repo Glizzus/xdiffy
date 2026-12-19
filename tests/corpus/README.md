@@ -1,16 +1,18 @@
 # xdiffy test corpus
 
-150 pairs of workbooks, each with a stated intent and a golden diff, plus a
-handful of invalid files. `cargo test --test corpus` runs all of it; no Python
+150 pairs of workbooks and 246 pairs of Word documents, each with a stated
+intent and a golden diff, plus a handful of invalid files. `cargo test --test corpus` runs all of it; no Python
 is needed to run the tests, only to regenerate the fixtures.
 
 ```text
 tests/corpus/
-  generate.py                  defines every case; writes the .xlsx files and case.json
-  cases/<name>/old.xlsx        the pair
+  generate.py                  defines every workbook case; writes the .xlsx files and case.json
+  docx_cases.py                defines every document case (docx-*); writes the .docx files and case.json
+  cases/<name>/old.xlsx        the pair (old.docx / new.docx in the docx-* cases)
   cases/<name>/new.xlsx
   cases/<name>/case.json       description, args, strings the diff must / must not contain
   cases/<name>/expected.txt    golden text output of `xdiffy old.xlsx new.xlsx`
+  real/                        documents saved by Word and LibreOffice, used by the docx-real-* cases
   invalid/                     files that must be rejected, and the error each must produce
 ```
 
@@ -32,6 +34,29 @@ Two fixture sources are used on purpose: **openpyxl** (what scripts and most
 tools write) and **hand-written OOXML** (shapes only Excel writes: shared
 formulas, theme colours with tints, cached values, rich-text runs).
 
+### Documents
+
+| Prefix | Cases | What it pins down |
+|---|---:|---|
+| `docx-content-` | 32 | Words replaced, added, removed; numbers, punctuation, case, whitespace; paragraphs added, removed, rewritten; breaks, fields, hyperlink text, equations; clipping of long paragraphs; added/deleted files |
+| `docx-structure-` | 21 | Paragraphs moved, swapped, split, merged, duplicated; blocks inserted next to edits; hunks titled by heading and subheading; what is too short to be called a move |
+| `docx-format-` | 40 | Bold, italic, underline, strike, font, size, colour, highlight, shading, caps, super/subscript, links; alignment, indents, spacing; paragraph and character styles applied or redefined; document defaults; page setup; `--no-style`, `--no-layout`, `--content-only` |
+| `docx-list-` | 14 | Items added, removed, edited, moved, demoted; bullets to numbers; paragraph to item and back; lists set through a style |
+| `docx-table-` | 28 | Cells edited; rows and columns added and removed, rows reordered; tables added, removed, moved; blank template rows; nested tables; formatting inside cells |
+| `docx-image-` | 16 | Replaced, resized, added, removed; alt text; inline to floating, wrap; linked and legacy VML pictures; images in cells |
+| `docx-header-` | 14 | Headers and footers edited, added, removed; first-page and even-page variants and the switches that show them; per-section headers |
+| `docx-note-` | 9 | Footnotes and endnotes added, removed, edited, renumbered |
+| `docx-comment-` | 7 | Comments added, removed, edited, replied to; the commented text edited |
+| `docx-tracked-` | 13 | Pending insertions, deletions, moves and formatting changes, against the original and against the accepted result |
+| `docx-reader-` | 32 | Different encodings of the *same* document, all of which must show no differences: run splits, revision ids, proofing marks and bookmarks, namespace prefixes, Strict Open XML, style vs direct formatting, flattened style chains, theme fonts, renumbered ids, renamed parts, alternate content, volatile fields… |
+| `docx-real-` | 17 | Files saved by Microsoft Word and by LibreOffice: re-saved by another library (no differences), and edited |
+| `docx-scenario-` | 3 | Realistic revisions: a contract, a restructured report, a rebranded template |
+
+The documents in `docx_cases.py` are **hand-written WordprocessingML**, shaped
+the way Word writes it. The `docx-real-` cases start from files that Word and
+LibreOffice themselves saved; where they came from is in
+[`real/README.md`](real/README.md).
+
 ## What the test checks for every case
 
 1. **Intent** — each `expect` string appears in the text diff and no `absent`
@@ -44,6 +69,10 @@ formulas, theme colours with tints, cached values, rich-text runs).
    - the summary counts match the changes actually listed;
    - JSON output parses; Markdown is well-formed and fits a GitHub comment;
    - `show` renders both workbooks.
+
+   Documents get the same set, and two more: a file is recognised as a
+   document from its contents alone, and reading it twice gives the same
+   result.
 
 ## Known bugs
 
@@ -62,6 +91,7 @@ remove the marker once it starts passing. Current ones:
 ```sh
 python -m venv .venv && .venv/bin/pip install openpyxl     # once
 .venv/bin/python tests/corpus/generate.py                  # rewrite fixtures (byte-stable)
+python3 tests/corpus/docx_cases.py                         # ... or only the documents: needs no library
 cargo test --test corpus                                   # new case fails: no expected.txt
 XDIFFY_BLESS=1 cargo test --test corpus                    # write goldens for cases whose intent holds
 git diff tests/corpus                                      # READ the new expected.txt before committing
@@ -70,6 +100,9 @@ git diff tests/corpus                                      # READ the new expect
 - Add a `case(name, description, old, new, expect=[…], absent=[…], args=[…])`
   call to `generate.py`. Use `inv(...)`/`book(...)` for openpyxl fixtures and
   `raw(...)` for literal XML.
+- For a document, add the `case(...)` call to `docx_cases.py` instead (the
+  `docx-` prefix is added for you). `doc(...)`/`note(...)` build a document
+  from paragraphs; `P`, `R`, `H`, `TBL`, `IMG` and friends write the XML.
 - Blessing never writes a golden for a case whose `expect`/`absent` fail, so a
   golden cannot silently enshrine output that contradicts the stated intent.
 - `XDIFFY_CASE=structure cargo test --test corpus` runs a subset.

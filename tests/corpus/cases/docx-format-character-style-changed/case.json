@@ -1,0 +1,11 @@
+{
+  "description": "The Strong character style gains a colour: once under styles, not on the word that uses it.",
+  "args": [],
+  "expect": [
+    "~ style Strong: color auto → C00000",
+    "styles: 1 change"
+  ],
+  "absent": [
+    "format ¶"
+  ]
+}

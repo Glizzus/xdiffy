@@ -1,0 +1,12 @@
+{
+  "description": "A document without a header gets one.",
+  "args": [],
+  "expect": [
+    "@@ header (added) @@",
+    "+ ¶1: Acme Ltd — Migration Plan — draft 2",
+    "paragraphs: 1 added"
+  ],
+  "absent": [
+    "body"
+  ]
+}

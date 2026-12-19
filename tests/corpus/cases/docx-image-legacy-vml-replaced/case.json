@@ -1,0 +1,11 @@
+{
+  "description": "A picture stored the old way (VML, as files converted from .doc have them) is replaced.",
+  "args": [],
+  "expect": [
+    "~ image 1 \"Company logo\": content png",
+    "images: 1 changed"
+  ],
+  "absent": [
+    "size"
+  ]
+}

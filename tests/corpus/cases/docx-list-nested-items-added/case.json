@@ -1,0 +1,10 @@
+{
+  "description": "Two sub-items added under a bullet.",
+  "args": [],
+  "expect": [
+    "paragraphs: 2 added",
+    "+ ¶5:   • Include archived customers.",
+    "+ ¶6:   • Exclude test accounts."
+  ],
+  "absent": []
+}

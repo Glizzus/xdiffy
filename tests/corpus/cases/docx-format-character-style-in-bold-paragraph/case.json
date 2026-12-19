@@ -1,0 +1,9 @@
+{
+  "description": "The Strong style applied inside a paragraph that is already bold toggles bold off, as it does in Word.",
+  "args": [],
+  "expect": [
+    "\"read\": bold on → off",
+    "style Normal → Bold Paragraph"
+  ],
+  "absent": []
+}

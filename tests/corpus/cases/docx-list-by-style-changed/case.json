@@ -1,0 +1,9 @@
+{
+  "description": "Items that are bullets through their paragraph style (List Bullet) switched to List Number.",
+  "args": [],
+  "expect": [
+    "~ format ¶3: style List Bullet → List Number; list bullet (level 1) → numbered (level 1)",
+    "formatting: 4 changes"
+  ],
+  "absent": []
+}

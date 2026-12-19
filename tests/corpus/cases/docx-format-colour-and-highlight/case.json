@@ -1,0 +1,8 @@
+{
+  "description": "A word turned red and highlighted yellow.",
+  "args": [],
+  "expect": [
+    "~ format ¶7 \"Friday\": color auto → FF0000; highlight none → yellow"
+  ],
+  "absent": []
+}

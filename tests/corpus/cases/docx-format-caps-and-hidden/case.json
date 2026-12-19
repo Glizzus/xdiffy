@@ -1,0 +1,11 @@
+{
+  "description": "Small caps, all caps and hidden text.",
+  "args": [],
+  "expect": [
+    "\"internal\": small-caps off → on",
+    "\"only\": caps off → on",
+    "\"Draft 3\": hidden off → on",
+    "formatting: 3 changes"
+  ],
+  "absent": []
+}

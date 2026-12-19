@@ -1,0 +1,12 @@
+{
+  "description": "The page header reworded.",
+  "args": [],
+  "expect": [
+    "paragraphs: 1 changed",
+    "@@ header @@",
+    "~ ¶1: Acme Ltd — Migration Plan — [-draft 2-]{+final+}"
+  ],
+  "absent": [
+    "body"
+  ]
+}

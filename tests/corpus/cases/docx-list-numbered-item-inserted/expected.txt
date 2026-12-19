@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+paragraphs: 1 added
+
+@@ body @@
++ ¶4: #. Notify the support desk.

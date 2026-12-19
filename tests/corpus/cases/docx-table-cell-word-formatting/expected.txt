@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+formatting: 1 change
+
+@@ body @@
+~ format table 1 R2C1 "standard": italic off → on

@@ -1,0 +1,13 @@
+{
+  "description": "No paragraph survives: everything old is removed, everything new is added.",
+  "args": [],
+  "expect": [
+    "paragraphs: 3 added, 3 removed",
+    "- ¶1: The project covers the billing system and the customer portal.",
+    "+ ¶3: The approved budget is 120,000 euros including contingency."
+  ],
+  "absent": [
+    "~ ¶",
+    "> ¶"
+  ]
+}

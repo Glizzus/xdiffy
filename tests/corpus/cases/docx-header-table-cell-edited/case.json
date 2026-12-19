@@ -1,0 +1,9 @@
+{
+  "description": "A header laid out as a table: one cell edited.",
+  "args": [],
+  "expect": [
+    "@@ header @@",
+    "~ table 1 R1C3: [-v1-]{+v2+}"
+  ],
+  "absent": []
+}

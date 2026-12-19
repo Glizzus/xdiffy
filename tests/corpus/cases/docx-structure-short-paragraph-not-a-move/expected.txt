@@ -1,0 +1,7 @@
+--- old.docx
++++ new.docx
+paragraphs: 1 added, 1 removed
+
+@@ body @@
+- ¶1: Not applicable.
++ ¶4: Not applicable.

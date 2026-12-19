@@ -1,0 +1,11 @@
+{
+  "description": "Bulleted lists saved by LibreOffice 25.2 on a Mac, re-saved by python-docx.",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@",
+    "tracked"
+  ]
+}

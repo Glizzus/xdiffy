@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+paragraphs: 1 changed
+
+@@ body › 1 Scope @@
+~ ¶4: The project covers the [-billing system-]{+Billing System+} and the customer portal.

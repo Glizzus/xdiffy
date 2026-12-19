@@ -1,0 +1,12 @@
+{
+  "description": "The visible text of a hyperlink changes; its target does not.",
+  "args": [],
+  "expect": [
+    "~ ¶1: See the project [-wiki-]{+handbook+} for details.",
+    "paragraphs: 1 changed"
+  ],
+  "absent": [
+    "format",
+    "link"
+  ]
+}

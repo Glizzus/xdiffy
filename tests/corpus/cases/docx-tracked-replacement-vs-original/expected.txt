@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+paragraphs: 1 changed · tracked changes pending: 0 → 2 (1 insertion, 1 deletion)
+
+@@ body › 2 Timeline @@
+~ ¶7: The deadline for the first milestone is [-Friday-]{+Monday+} 14 March.

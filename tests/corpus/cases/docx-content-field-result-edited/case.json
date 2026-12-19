@@ -1,0 +1,10 @@
+{
+  "description": "The stored result of a cross-reference field changes: fields that are content are compared.",
+  "args": [],
+  "expect": [
+    "As agreed in section [-2-]{+3+}, the work starts in May."
+  ],
+  "absent": [
+    "REF"
+  ]
+}

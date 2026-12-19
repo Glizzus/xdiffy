@@ -1,0 +1,7 @@
+--- old.docx
++++ new.docx
+formatting: 2 changes
+
+@@ body › 2 Timeline @@
+~ format ¶7 "deadline": bold off → on
+~ format ¶7 "Friday": bold off → on

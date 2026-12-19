@@ -1,0 +1,7 @@
+--- old.docx
++++ new.docx
+table rows: +1 -1
+
+@@ body @@
+- table 1 row 2: Widget | 2 | 9.50
++ table 1 row 4: Widget | 2 | 9.50

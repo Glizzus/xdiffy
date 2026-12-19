@@ -1,0 +1,9 @@
+{
+  "description": "A plain paragraph made into a bullet.",
+  "args": [],
+  "expect": [
+    "~ format ¶3: style Normal → List Paragraph; indent-left 0pt → 36pt; list none → bullet (level 1)",
+    "formatting: 1 change"
+  ],
+  "absent": []
+}

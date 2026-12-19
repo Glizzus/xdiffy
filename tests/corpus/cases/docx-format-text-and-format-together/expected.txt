@@ -1,0 +1,7 @@
+--- old.docx
++++ new.docx
+paragraphs: 1 changed · formatting: 1 change
+
+@@ body › 2 Timeline @@
+~ ¶7: The deadline for the first milestone is [-Friday-]{+Monday+} 14 March.
+~ format ¶7 "deadline": bold off → on

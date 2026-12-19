@@ -1,0 +1,10 @@
+{
+  "description": "Two cells of a row, one of them empty, merged into one that spans both columns: the text is where it was, and merges as such are not compared.",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@"
+  ]
+}

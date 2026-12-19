@@ -1,0 +1,9 @@
+{
+  "description": "Two neighbouring words made bold, saved as two runs: one change, quoted once.",
+  "args": [],
+  "expect": [
+    "~ format ¶7 \"first milestone\": bold off → on",
+    "formatting: 1 change"
+  ],
+  "absent": []
+}

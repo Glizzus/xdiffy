@@ -1,0 +1,7 @@
+--- old.docx
++++ new.docx
+paragraphs: 1 changed, 1 added
+
+@@ body @@
++ ¶1: The deadline is Friday.
+~ ¶2: The [-deadline is Friday. The -]review happens on the Monday after it. Everyone…

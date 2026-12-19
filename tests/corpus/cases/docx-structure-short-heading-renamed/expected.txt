@@ -1,0 +1,9 @@
+--- old.docx
++++ new.docx
+paragraphs: 1 added, 1 removed
+
+@@ body › 1 Scope @@
+- ¶3: 1 Scope
+
+@@ body › 1 Coverage @@
++ ¶3: 1 Coverage

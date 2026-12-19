@@ -1,0 +1,11 @@
+{
+  "description": "A picture resized on the page; the file is the same.",
+  "args": [],
+  "expect": [
+    "~ image 1 \"Company logo\": size 4.00×3.00 cm → 6.00×4.50 cm",
+    "images: 1 changed"
+  ],
+  "absent": [
+    "content"
+  ]
+}

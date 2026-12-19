@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+paragraphs: 1 changed
+
+@@ body @@
+~ ¶1: Total: a+b=[-c-]{+d+}

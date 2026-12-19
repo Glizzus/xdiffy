@@ -1,0 +1,15 @@
+{
+  "description": "A report restructured: a section moved to the end under a new heading, a figure changed in passing, a table row removed.",
+  "args": [],
+  "expect": [
+    "paragraphs: 1 changed, 1 added, 1 removed, 2 moved",
+    "table rows: -1",
+    "- table 1 row 3: Leeds | 75",
+    "[-120,000-]{+135,000+}",
+    "@@ body › 5 Out of scope @@",
+    "+ ¶11: 5 Out of scope",
+    "> ¶12 (moved from ¶4): The project covers the billing system and the customer portal.",
+    "- ¶3: 1 Scope"
+  ],
+  "absent": []
+}

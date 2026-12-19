@@ -1,0 +1,11 @@
+{
+  "description": "A linked (not embedded) picture saved by LibreOffice 3.5; it is made larger.",
+  "args": [],
+  "expect": [
+    "images: 1 changed",
+    "~ image 1: size 0.26×0.26 cm → 0.53×0.53 cm"
+  ],
+  "absent": [
+    "content"
+  ]
+}

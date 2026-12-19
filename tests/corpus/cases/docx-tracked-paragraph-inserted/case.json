@@ -1,0 +1,9 @@
+{
+  "description": "A whole paragraph inserted with tracking on (its paragraph mark is tracked too).",
+  "args": [],
+  "expect": [
+    "paragraphs: 1 added · tracked changes pending: 0 → 2 (2 insertions)",
+    "+ ¶5: The core team consists of four engineers and one project manager."
+  ],
+  "absent": []
+}

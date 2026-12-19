@@ -1,0 +1,11 @@
+{
+  "description": "Font, size and spacing set in the document defaults on one side, in the Normal style on the other.",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@",
+    "tracked"
+  ]
+}

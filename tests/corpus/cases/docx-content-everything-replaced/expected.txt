@@ -1,0 +1,11 @@
+--- old.docx
++++ new.docx
+paragraphs: 3 added, 3 removed
+
+@@ body @@
+- ¶1: The project covers the billing system and the customer portal.
+- ¶2: Reporting dashboards are out of scope for this phase.
+- ¶3: The deadline for the first milestone is Friday 14 March.
++ ¶1: Progress is reviewed every two weeks by the steering committee.
++ ¶2: The main risk is a delay in the delivery of the new servers.
++ ¶3: The approved budget is 120,000 euros including contingency.

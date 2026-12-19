@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+paragraphs: 1 changed
+
+@@ footnotes @@
+~ ¶2: See the minutes of the [-January-]{+February+} meeting.

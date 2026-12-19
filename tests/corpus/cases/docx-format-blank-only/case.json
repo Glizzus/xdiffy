@@ -1,0 +1,10 @@
+{
+  "description": "Only the space between two words is made bold: nothing a reader could see.",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@"
+  ]
+}

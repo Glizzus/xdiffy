@@ -1,0 +1,7 @@
+--- old.docx
++++ new.docx
+table cells: 1 changed · table rows: -1
+
+@@ body @@
+- table 1 row 18: R-017 | Requirement number 17 | Team 1
+~ table 1 R41C3: Team [-1-]{+9+}

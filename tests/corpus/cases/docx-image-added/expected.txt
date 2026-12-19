@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+images: 1 added
+
+@@ body @@
++ image 1: "Company logo" png 74 bytes sha256:06f0c5e9c119, 4.00×3.00 cm, inline

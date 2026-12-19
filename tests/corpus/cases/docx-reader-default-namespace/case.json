@@ -1,0 +1,11 @@
+{
+  "description": "The main vocabulary written as the default namespace, without any prefix on elements.",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@",
+    "tracked"
+  ]
+}

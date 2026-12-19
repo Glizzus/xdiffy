@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+page setup: 1 change
+
+@@ document @@
+~ page size: 21.00×29.70 cm portrait → 29.70×21.00 cm landscape

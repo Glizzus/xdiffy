@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+formatting: 1 change
+
+@@ body › 3 Risks @@
+~ format ¶9: page-break-before off → on

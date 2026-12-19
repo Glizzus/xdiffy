@@ -1,0 +1,12 @@
+{
+  "description": "A list item moved to the end of the list.",
+  "args": [],
+  "expect": [
+    "paragraphs: 1 moved",
+    "> ¶6 (moved from ¶3): • Freeze changes to the billing database."
+  ],
+  "absent": [
+    "+ ¶",
+    "- ¶"
+  ]
+}

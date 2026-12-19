@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+table columns: +1
+
+@@ body @@
++ table 1 column 2: SKU | W-1 | G-2 | Z-3

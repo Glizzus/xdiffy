@@ -5,5 +5,12 @@
   "legacy-xls-header.xlsx": "not a valid xlsx",
   "html-export.xlsx": "not a valid xlsx",
   "truncated-sheet-xml.xlsx": "truncated or malformed",
-  "sheet-part-missing.xlsx": "missing sheet part"
+  "sheet-part-missing.xlsx": "missing sheet part",
+  "not-a-zip.docx": "not a valid docx",
+  "truncated.docx": "not a valid docx",
+  "legacy-doc-header.docx": "not a valid docx",
+  "zip-without-document.docx": "missing document part",
+  "truncated-document-xml.docx": "truncated or malformed",
+  "malformed-styles-xml.docx": "word/styles.xml: truncated or malformed",
+  "document-without-body.docx": "no document body"
 }

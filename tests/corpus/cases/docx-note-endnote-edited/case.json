@@ -1,0 +1,9 @@
+{
+  "description": "The text of an endnote edited.",
+  "args": [],
+  "expect": [
+    "@@ endnotes @@",
+    "~ ¶1: Source: annual report [-2019-]{+2020+}."
+  ],
+  "absent": []
+}

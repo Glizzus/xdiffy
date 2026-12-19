@@ -1,0 +1,14 @@
+{
+  "description": "The heading style is redefined and one heading is also underlined by hand: the style once, the heading for its own change only.",
+  "args": [],
+  "expect": [
+    "styles: 1 change",
+    "formatting: 1 change",
+    "~ format ¶6: underline none → single"
+  ],
+  "absent": [
+    "~ format ¶3",
+    "~ format ¶9",
+    "¶6: size"
+  ]
+}

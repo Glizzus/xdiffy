@@ -1,0 +1,12 @@
+{
+  "description": "A document full of identical lines gains one more: exactly one addition.",
+  "args": [],
+  "expect": [
+    "paragraphs: 1 added"
+  ],
+  "absent": [
+    "~ ¶",
+    "- ¶",
+    "> ¶"
+  ]
+}

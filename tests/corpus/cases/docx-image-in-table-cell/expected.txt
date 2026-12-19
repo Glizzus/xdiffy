@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+table cells: 1 changed
+
+@@ body @@
+~ table 1 R2C1: Widget\n[image: "Company logo" png 74 bytes sha256:[-06f0c5e9c119-]{+e41821d63181+}, 4.00×3.00 cm, inline]

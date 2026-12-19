@@ -1,0 +1,12 @@
+{
+  "description": "--no-layout hides page setup changes.",
+  "args": [
+    "--no-layout"
+  ],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@"
+  ]
+}

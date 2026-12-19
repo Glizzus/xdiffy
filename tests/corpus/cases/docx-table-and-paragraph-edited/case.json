@@ -1,0 +1,10 @@
+{
+  "description": "A paragraph and a table cell edited in the same document.",
+  "args": [],
+  "expect": [
+    "paragraphs: 1 changed · table cells: 1 changed",
+    "~ table 1 R2C2: [-2-]{+4+}",
+    "~ ¶3: All prices exclude VAT{+ and shipping+}."
+  ],
+  "absent": []
+}

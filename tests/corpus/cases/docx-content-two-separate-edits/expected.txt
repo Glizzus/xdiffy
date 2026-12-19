@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+paragraphs: 1 changed
+
+@@ body @@
+~ ¶1: The [-core-]{+extended+} team consists of four engineers and [-one-]{+two+} project manager.

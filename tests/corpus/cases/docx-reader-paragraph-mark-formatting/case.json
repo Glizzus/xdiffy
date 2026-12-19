@@ -1,0 +1,11 @@
+{
+  "description": "The (invisible) paragraph mark is bold and red on one side.",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@",
+    "tracked"
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "description": "A two-word paragraph disappears in one place and appears in another: too short to call a move.",
+  "args": [],
+  "expect": [
+    "paragraphs: 1 added, 1 removed",
+    "- ¶1: Not applicable.",
+    "+ ¶4: Not applicable."
+  ],
+  "absent": [
+    "> ¶"
+  ]
+}

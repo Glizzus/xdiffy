@@ -1,0 +1,9 @@
+--- old.docx
++++ new.docx
+paragraphs: 2 changed
+
+@@ body › 1 Scope @@
+~ ¶5: Reporting dashboards are out of scope for [-this -]phase{+ one+}.
+
+@@ body › 3 Risks @@
+~ ¶10: …main risk is a delay in the delivery of the new [-servers-]{+routers+}.

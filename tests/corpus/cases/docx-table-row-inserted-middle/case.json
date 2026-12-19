@@ -1,0 +1,13 @@
+{
+  "description": "A row inserted in the middle: the rows below it are not reported.",
+  "args": [],
+  "expect": [
+    "table rows: +1",
+    "+ table 1 row 3: Doohickey | 3 | 7.00"
+  ],
+  "absent": [
+    "~",
+    "Gadget",
+    "Gizmo"
+  ]
+}

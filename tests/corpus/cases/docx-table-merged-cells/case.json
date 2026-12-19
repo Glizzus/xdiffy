@@ -1,0 +1,9 @@
+{
+  "description": "A row whose first cell spans two columns: the cell after it is still in column 3.",
+  "args": [],
+  "expect": [
+    "~ table 1 R3C3: [-19.00-]{+21.00+}",
+    "table cells: 1 changed"
+  ],
+  "absent": []
+}

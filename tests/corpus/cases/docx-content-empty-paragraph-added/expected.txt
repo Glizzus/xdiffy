@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+paragraphs: 1 added
+
+@@ body › 1 Scope @@
++ ¶5: (empty paragraph)

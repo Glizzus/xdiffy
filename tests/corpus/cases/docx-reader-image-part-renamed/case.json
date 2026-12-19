@@ -1,0 +1,11 @@
+{
+  "description": "The picture file under another name and relationship id; the bytes are the same.",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@",
+    "tracked"
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "description": "The text of one bullet edited.",
+  "args": [],
+  "expect": [
+    "paragraphs: 1 changed",
+    "~ ¶4: Export all {+active +}customer records."
+  ],
+  "absent": []
+}

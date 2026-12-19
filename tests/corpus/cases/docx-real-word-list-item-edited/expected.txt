@@ -1,0 +1,7 @@
+--- old.docx
++++ new.docx
+paragraphs: 1 added, 1 removed
+
+@@ body @@
+- ¶2: • Banana
++ ¶2: • Blueberry

@@ -1,0 +1,8 @@
+{
+  "description": "One paragraph split into two at a sentence boundary.",
+  "args": [],
+  "expect": [
+    "paragraphs: 1 changed, 1 added"
+  ],
+  "absent": []
+}

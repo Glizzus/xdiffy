@@ -1,0 +1,10 @@
+{
+  "description": "A picture replaced by a different file and resized.",
+  "args": [],
+  "expect": [
+    "content png",
+    "; size 4.00×3.00 cm → 5.00×5.00 cm",
+    "images: 1 changed"
+  ],
+  "absent": []
+}

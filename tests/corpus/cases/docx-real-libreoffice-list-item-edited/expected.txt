@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+paragraphs: 1 changed
+
+@@ body @@
+~ ¶6: 404 Not Found: The requested resource [-could-]{+does+} not [-be found-]{+exist+} on the server.

@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+styles: 1 change
+
+@@ styles @@
+~ style heading 1: size 16pt → 18pt; bold off → on; color 2F5496 → C00000

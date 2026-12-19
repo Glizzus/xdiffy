@@ -1,0 +1,11 @@
+{
+  "description": "Two tables saved by LibreOffice 25.2, and the same file opened and saved again by python-docx.",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@",
+    "tracked"
+  ]
+}

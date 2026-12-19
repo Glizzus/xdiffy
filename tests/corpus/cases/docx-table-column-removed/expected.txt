@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+table columns: -1
+
+@@ body @@
+- table 1 column 2: Qty | 2 | 1 | 5

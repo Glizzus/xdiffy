@@ -1,0 +1,3 @@
+--- old.docx
++++ new.docx
+no differences

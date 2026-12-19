@@ -1,0 +1,10 @@
+{
+  "description": "A word replaced and, elsewhere in the paragraph, a word made bold.",
+  "args": [],
+  "expect": [
+    "paragraphs: 1 changed · formatting: 1 change",
+    "~ ¶7: The deadline for the first milestone is [-Friday-]{+Monday+} 14 March.",
+    "~ format ¶7 \"deadline\": bold off → on"
+  ],
+  "absent": []
+}

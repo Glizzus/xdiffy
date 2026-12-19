@@ -1,0 +1,10 @@
+{
+  "description": "A tracked replacement, then the same document with it accepted: no difference, and the summary says what was pending.",
+  "args": [],
+  "expect": [
+    "no differences · tracked changes pending: 2 (1 insertion, 1 deletion) → 0"
+  ],
+  "absent": [
+    "@@"
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "description": "A picture without alternative text gets one.",
+  "args": [],
+  "expect": [
+    "alt \"\" → \"Company logo\"",
+    "images: 1 changed"
+  ],
+  "absent": []
+}

@@ -1,0 +1,10 @@
+--- old.docx
++++ new.docx
+tables: 1 added
+
+@@ body @@
++ table 1: 4 rows × 3 columns
+    Item | Qty | Price
+    Widget | 2 | 9.50
+    Gadget | 1 | 20.00
+    Gizmo | 5 | 3.25

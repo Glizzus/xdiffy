@@ -1,0 +1,12 @@
+{
+  "description": "A paragraph moved and reworded at once is a removal and an addition: only identical text counts as moved.",
+  "args": [],
+  "expect": [
+    "paragraphs: 1 added, 1 removed",
+    "- ¶4: The project covers the billing system and the customer portal.",
+    "+ ¶10: The project covers the invoicing system"
+  ],
+  "absent": [
+    "> ¶"
+  ]
+}

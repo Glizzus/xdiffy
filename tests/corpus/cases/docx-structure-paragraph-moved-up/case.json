@@ -1,0 +1,12 @@
+{
+  "description": "A paragraph moved from the end to the beginning.",
+  "args": [],
+  "expect": [
+    "paragraphs: 1 moved",
+    "> ¶3 (moved from ¶11): The approved budget is 120,000 euros including contingency."
+  ],
+  "absent": [
+    "+ ¶",
+    "- ¶"
+  ]
+}

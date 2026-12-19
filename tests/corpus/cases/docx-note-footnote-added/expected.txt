@@ -1,0 +1,9 @@
+--- old.docx
++++ new.docx
+paragraphs: 1 changed, 1 added
+
+@@ body › 2 Timeline @@
+~ ¶7: …for the first milestone is Friday 14 March.{+[footnote]+}
+
+@@ footnotes (added) @@
++ ¶1: Subject to approval by the board.

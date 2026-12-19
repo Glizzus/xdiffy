@@ -1,0 +1,15 @@
+{
+  "description": "The old side is empty (a newly added file, as git passes /dev/null).",
+  "args": [],
+  "expect": [
+    "@@ body (added) @@",
+    "+ ¶1: Migration Plan",
+    "+ ¶11: The approved budget is 120,000 euros including contingency.",
+    "paragraphs: 11 added"
+  ],
+  "absent": [
+    "document",
+    "styles",
+    "page size"
+  ]
+}

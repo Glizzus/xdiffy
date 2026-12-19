@@ -1,5 +1,6 @@
 //! Output frontends. Every frontend consumes the same `WorkbookDiff`.
 
+pub mod doc;
 pub mod markdown;
 pub mod show;
 pub mod text;

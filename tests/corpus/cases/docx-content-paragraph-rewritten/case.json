@@ -1,0 +1,12 @@
+{
+  "description": "A paragraph replaced by an unrelated one: a removal and an addition, not a word-by-word muddle.",
+  "args": [],
+  "expect": [
+    "paragraphs: 1 added, 1 removed",
+    "- ¶7: The deadline for the first milestone is Friday 14 March.",
+    "+ ¶7: The core team consists of four engineers and one project manager."
+  ],
+  "absent": [
+    "[-"
+  ]
+}

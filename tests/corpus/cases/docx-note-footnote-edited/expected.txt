@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+paragraphs: 1 changed
+
+@@ footnotes @@
+~ ¶1: Subject to approval by the [-board-]{+steering committee+}.

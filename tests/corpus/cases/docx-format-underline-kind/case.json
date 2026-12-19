@@ -1,0 +1,8 @@
+{
+  "description": "A single underline becomes a double one.",
+  "args": [],
+  "expect": [
+    "~ format ¶7 \"Friday\": underline single → double"
+  ],
+  "absent": []
+}

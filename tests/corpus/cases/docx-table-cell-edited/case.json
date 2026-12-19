@@ -1,0 +1,13 @@
+{
+  "description": "One cell of a table edited.",
+  "args": [],
+  "expect": [
+    "table cells: 1 changed",
+    "~ table 1 R3C3: [-20.00-]{+22.00+}"
+  ],
+  "absent": [
+    "paragraphs",
+    "row",
+    "column"
+  ]
+}

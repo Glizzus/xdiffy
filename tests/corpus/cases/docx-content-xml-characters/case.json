@@ -1,0 +1,8 @@
+{
+  "description": "Text full of characters XML has to escape.",
+  "args": [],
+  "expect": [
+    "~ ¶1: Use <[-b-]{+i+}> & \"quotes\" when x > [-1-]{+2+}"
+  ],
+  "absent": []
+}

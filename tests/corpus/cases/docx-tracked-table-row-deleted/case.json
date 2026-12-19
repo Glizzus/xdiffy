@@ -1,0 +1,9 @@
+{
+  "description": "A table row deleted with tracking on: read as gone.",
+  "args": [],
+  "expect": [
+    "table rows: -1 · tracked changes pending: 0 → 1 (1 deletion)",
+    "- table 1 row 3: Gadget | 1 | 20.00"
+  ],
+  "absent": []
+}

@@ -1,0 +1,15 @@
+{
+  "description": "One word of one paragraph replaced.",
+  "args": [],
+  "expect": [
+    "paragraphs: 1 changed",
+    "@@ body › 2 Timeline @@",
+    "~ ¶7: The deadline for the first milestone is [-Friday-]{+Monday+} 14 March."
+  ],
+  "absent": [
+    "format",
+    "+ ¶",
+    "- ¶",
+    "styles"
+  ]
+}

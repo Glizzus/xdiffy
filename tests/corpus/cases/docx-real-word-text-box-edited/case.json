@@ -1,0 +1,11 @@
+{
+  "description": "A Word document whose text sits in a text box, stored twice (drawing and VML fallback); the text is edited in both.",
+  "args": [],
+  "expect": [
+    "paragraphs: 1 changed",
+    "~ ¶1: Datum plane{+ (revised)+}"
+  ],
+  "absent": [
+    "¶2"
+  ]
+}

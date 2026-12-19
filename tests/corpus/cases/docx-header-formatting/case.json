@@ -1,0 +1,9 @@
+{
+  "description": "The header made bold.",
+  "args": [],
+  "expect": [
+    "@@ header @@",
+    "~ format ¶1: bold off → on"
+  ],
+  "absent": []
+}

@@ -1,0 +1,10 @@
+{
+  "description": "A footnote deleted.",
+  "args": [],
+  "expect": [
+    "14 March.[-[footnote]-]",
+    "@@ footnotes (removed) @@",
+    "- ¶1: Subject to approval by the board."
+  ],
+  "absent": []
+}

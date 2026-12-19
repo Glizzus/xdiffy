@@ -1,0 +1,11 @@
+{
+  "description": "A column deleted.",
+  "args": [],
+  "expect": [
+    "table columns: -1",
+    "- table 1 column 2: Qty | 2 | 1 | 5"
+  ],
+  "absent": [
+    "~"
+  ]
+}

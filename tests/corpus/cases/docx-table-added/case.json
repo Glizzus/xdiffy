@@ -1,0 +1,14 @@
+{
+  "description": "A table added to the document.",
+  "args": [],
+  "expect": [
+    "tables: 1 added",
+    "+ table 1: 4 rows × 3 columns",
+    "    Item | Qty | Price",
+    "    Gizmo | 5 | 3.25"
+  ],
+  "absent": [
+    "table rows",
+    "paragraphs"
+  ]
+}

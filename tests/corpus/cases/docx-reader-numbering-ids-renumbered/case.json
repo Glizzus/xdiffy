@@ -1,0 +1,11 @@
+{
+  "description": "The same two lists with their numbering definitions and instance ids renumbered and reordered.",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@",
+    "tracked"
+  ]
+}

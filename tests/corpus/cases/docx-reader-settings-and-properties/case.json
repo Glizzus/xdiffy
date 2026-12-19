@@ -1,0 +1,11 @@
+{
+  "description": "Different settings (zoom, compatibility flags, the list of revision ids) and document properties.",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@",
+    "tracked"
+  ]
+}

@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+formatting: 1 change
+
+@@ body @@
+~ format ¶3: style Normal → List Paragraph; indent-left 0pt → 36pt; list none → bullet (level 1)

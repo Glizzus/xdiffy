@@ -1,0 +1,11 @@
+{
+  "description": "A cross-reference stored as a simple field on one side and as a begin/separate/end field on the other.",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@",
+    "tracked"
+  ]
+}

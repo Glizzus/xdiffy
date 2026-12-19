@@ -1,0 +1,11 @@
+{
+  "description": "A very long added paragraph is clipped like a long cell value.",
+  "args": [],
+  "expect": [
+    "+ ¶2: Clause 1 sets out",
+    "…"
+  ],
+  "absent": [
+    "item 12."
+  ]
+}

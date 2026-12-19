@@ -1,0 +1,11 @@
+{
+  "description": "The same sentences cut into runs at different places, as happens when a document is edited and re-saved.",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@",
+    "tracked"
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "description": "A heading style that inherits italics from Normal on one side, and states everything itself (based on nothing) on the other.",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@",
+    "tracked"
+  ]
+}

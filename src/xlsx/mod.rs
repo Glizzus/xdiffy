@@ -3,115 +3,29 @@
 mod rows;
 mod sheet;
 mod styles;
-mod xml;
 
 use crate::a1::Range;
 use crate::model::{Sheet, Workbook};
 use quick_xml::Reader;
 use quick_xml::events::Event;
 use std::borrow::Cow;
-use std::io::{Cursor, Read};
 use std::sync::{Arc, Mutex};
-use xml::{attr, attr_bool, attr_num, attr_q, fnv};
-use zip::ZipArchive;
 
-pub type Error = Box<dyn std::error::Error + Send + Sync>;
-type Zip<'a> = ZipArchive<Cursor<&'a [u8]>>;
+pub use crate::ooxml::Error;
+use crate::ooxml::xml::{attr, attr_bool, attr_num, attr_q, fnv};
+use crate::ooxml::{parse_rels, read_part, rels_path, resolve};
 
-/// Decoded parts of one archive, for reuse by the other archive of a pair.
-/// Two versions of a workbook usually share most parts byte for byte.
+/// What a pair of workbooks shares besides raw parts: the parsed theme, and
+/// the stylesheet resolved against it.
 #[derive(Default)]
-struct PartCache<'a> {
-    parts: Vec<CachedPart<'a>>,
-    /// The parsed theme, and the stylesheet resolved against it.
+pub(crate) struct Parsed<'a> {
     theme: Option<(Stored<'a>, styles::Theme)>,
     styles: Option<(Stored<'a>, styles::Theme, styles::StyleSheet)>,
 }
 
-/// Identity of a part's content: how it is stored, its checksum and its stored bytes.
-#[derive(Clone, Copy, PartialEq)]
-struct Stored<'a> {
-    method: zip::CompressionMethod,
-    crc: u32,
-    size: usize,
-    raw: &'a [u8],
-}
-
-struct CachedPart<'a> {
-    stored: Stored<'a>,
-    data: Arc<Vec<u8>>,
-}
-
-/// An opened archive: the zip directory plus the bytes it indexes.
-#[derive(Clone)]
-struct Pkg<'a> {
-    zip: Zip<'a>,
-    bytes: &'a [u8],
-    cache: Option<&'a Mutex<PartCache<'a>>>,
-}
-
-/// Where a part's stored bytes are, and what they should decode to.
-struct Entry<'a> {
-    index: usize,
-    method: zip::CompressionMethod,
-    raw: Option<&'a [u8]>,
-    size: usize,
-    crc: u32,
-}
-
-impl<'a> Entry<'a> {
-    fn stored(&self) -> Option<Stored<'a>> {
-        self.raw.map(|raw| Stored { method: self.method, crc: self.crc, size: self.size, raw })
-    }
-}
-
-impl<'a> Pkg<'a> {
-    fn entry(&mut self, path: &str) -> Option<Entry<'a>> {
-        let index = self.zip.index_for_name(path.trim_start_matches('/'))?;
-        let f = self.zip.by_index_raw(index).ok()?;
-        let (start, len) = (f.data_start() as usize, f.compressed_size() as usize);
-        let raw = if f.encrypted() { None } else { self.bytes.get(start..start.checked_add(len)?) };
-        Some(Entry { index, method: f.compression(), raw, size: f.size() as usize, crc: f.crc32() })
-    }
-
-    /// Uncompressed size of a part, 0 if it does not exist.
-    fn size_of(&mut self, path: &str) -> u64 {
-        self.entry(path).map_or(0, |e| e.size as u64)
-    }
-}
-
-/// Read and decompress one part. Deflated and stored parts are decoded straight
-/// from the in-memory archive; anything else goes through the zip crate.
-fn read_part(pkg: &mut Pkg, path: &str) -> Option<Arc<Vec<u8>>> {
-    let e = pkg.entry(path)?;
-    if let (Some(cache), Some(stored)) = (pkg.cache, e.stored())
-        && let Some(hit) = cache.lock().ok()?.parts.iter().find(|p| p.stored == stored)
-    {
-        return Some(hit.data.clone());
-    }
-    let buf = match (e.method, e.raw) {
-        (zip::CompressionMethod::Stored, Some(raw)) if raw.len() == e.size => Some(raw.to_vec()),
-        (zip::CompressionMethod::Deflated, Some(raw)) => {
-            let options = zune_inflate::DeflateOptions::default().set_size_hint(e.size.max(1)).set_limit(e.size.max(1));
-            zune_inflate::DeflateDecoder::new_with_options(raw, options).decode_deflate().ok().filter(|b| b.len() == e.size)
-        }
-        _ => None,
-    };
-    let data = match buf {
-        Some(buf) if crc32fast::hash(&buf) == e.crc => Arc::new(buf),
-        // Unusual method, or the fast path disagreed with the directory: let the zip crate decide.
-        _ => {
-            let mut f = pkg.zip.by_index(e.index).ok()?;
-            let mut buf = Vec::with_capacity(f.size() as usize);
-            f.read_to_end(&mut buf).ok()?;
-            Arc::new(buf)
-        }
-    };
-    if let (Some(cache), Some(stored)) = (pkg.cache, e.stored()) {
-        cache.lock().ok()?.parts.push(CachedPart { stored, data: data.clone() });
-    }
-    Some(data)
-}
+type Stored<'a> = crate::ooxml::Stored<'a>;
+type PartCache<'a> = crate::ooxml::PartCache<'a, Parsed<'a>>;
+pub(crate) type Pkg<'a> = crate::ooxml::Pkg<'a, Parsed<'a>>;
 
 /// Enough of a theme part to hold its colour scheme, which comes first.
 const THEME_PREFIX_BYTES: usize = 4096;
@@ -121,7 +35,7 @@ const THEME_PREFIX_BYTES: usize = 4096;
 fn read_theme(pkg: &mut Pkg, path: &str) -> Option<styles::Theme> {
     let e = pkg.entry(path)?;
     if let Some(cache) = pkg.cache
-        && let Some((key, theme)) = &cache.lock().ok()?.theme
+        && let Some((key, theme)) = &cache.lock().ok()?.extra.theme
         && Some(*key) == e.stored()
     {
         return Some(theme.clone());
@@ -142,7 +56,7 @@ fn read_theme(pkg: &mut Pkg, path: &str) -> Option<styles::Theme> {
         None => styles::Theme::parse(&read_part(pkg, path)?),
     };
     if let (Some(cache), Some(key)) = (pkg.cache, e.stored()) {
-        cache.lock().ok()?.theme = Some((key, theme.clone()));
+        cache.lock().ok()?.extra.theme = Some((key, theme.clone()));
     }
     Some(theme)
 }
@@ -151,7 +65,7 @@ fn read_theme(pkg: &mut Pkg, path: &str) -> Option<styles::Theme> {
 fn read_styles(pkg: &mut Pkg, path: &str, theme: &styles::Theme) -> Option<styles::StyleSheet> {
     let e = pkg.entry(path)?;
     if let Some(cache) = pkg.cache
-        && let Some((key, with, sheet)) = &cache.lock().ok()?.styles
+        && let Some((key, with, sheet)) = &cache.lock().ok()?.extra.styles
         && Some(*key) == e.stored()
         && with == theme
     {
@@ -159,63 +73,9 @@ fn read_styles(pkg: &mut Pkg, path: &str, theme: &styles::Theme) -> Option<style
     }
     let sheet = styles::parse(&read_part(pkg, path)?, theme);
     if let (Some(cache), Some(key)) = (pkg.cache, e.stored()) {
-        cache.lock().ok()?.styles = Some((key, theme.clone(), sheet.clone()));
+        cache.lock().ok()?.extra.styles = Some((key, theme.clone(), sheet.clone()));
     }
     Some(sheet)
-}
-
-struct Rel {
-    id: String,
-    kind: String,
-    target: String,
-    external: bool,
-}
-
-fn parse_rels(xml: &[u8]) -> Vec<Rel> {
-    let mut out = Vec::new();
-    let mut reader = Reader::from_reader(xml);
-    loop {
-        match reader.read_event() {
-            Ok(Event::Start(e)) | Ok(Event::Empty(e)) if e.local_name().as_ref() == b"Relationship" => {
-                let kind = attr(&e, b"Type").unwrap_or_default();
-                out.push(Rel {
-                    id: attr(&e, b"Id").unwrap_or_default(),
-                    kind: kind.rsplit('/').next().unwrap_or("").to_string(),
-                    target: attr(&e, b"Target").unwrap_or_default(),
-                    external: attr(&e, b"TargetMode").as_deref() == Some("External"),
-                });
-            }
-            Ok(Event::Eof) | Err(_) => break,
-            _ => {}
-        }
-    }
-    out
-}
-
-/// Resolve a relationship target against the part that owns the rels file.
-fn resolve(owner: &str, target: &str) -> String {
-    if let Some(abs) = target.strip_prefix('/') {
-        return abs.to_string();
-    }
-    let mut parts: Vec<&str> = owner.split('/').collect();
-    parts.pop();
-    for seg in target.split('/') {
-        match seg {
-            ".." => {
-                parts.pop();
-            }
-            "." | "" => {}
-            s => parts.push(s),
-        }
-    }
-    parts.join("/")
-}
-
-fn rels_path(part: &str) -> String {
-    match part.rsplit_once('/') {
-        Some((dir, file)) => format!("{dir}/_rels/{file}.rels"),
-        None => format!("_rels/{part}.rels"),
-    }
 }
 
 /// Shared string: text plus a hash of rich-text run formatting (0 = plain).
@@ -425,8 +285,7 @@ fn read_with<'a>(bytes: &'a [u8], cache: Option<&'a Mutex<PartCache<'a>>>, threa
     if bytes.is_empty() {
         return Ok(Workbook::default());
     }
-    let zip: Zip = ZipArchive::new(Cursor::new(bytes)).map_err(|e| format!("not a valid xlsx (zip) file: {e}"))?;
-    let mut zip = Pkg { zip, bytes, cache };
+    let mut zip = Pkg::open(bytes, cache).map_err(|e| format!("not a valid xlsx (zip) file: {e}"))?;
 
     // Locate the workbook part.
     let wb_path = read_part(&mut zip, "_rels/.rels")

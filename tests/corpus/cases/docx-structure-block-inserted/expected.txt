@@ -1,0 +1,10 @@
+--- old.docx
++++ new.docx
+paragraphs: 5 added
+
+@@ body › 1 Scope @@
++ ¶5: Workstream 1 is owned by team 1 and reports monthly.
++ ¶6: Workstream 2 is owned by team 2 and reports monthly.
++ ¶7: Workstream 3 is owned by team 3 and reports monthly.
++ ¶8: Workstream 4 is owned by team 4 and reports monthly.
++ ¶9: Workstream 5 is owned by team 5 and reports monthly.

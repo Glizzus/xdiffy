@@ -1,0 +1,12 @@
+{
+  "description": "An item inserted into a numbered list: every later item gets a new number in Word, but only the new item is a change.",
+  "args": [],
+  "expect": [
+    "paragraphs: 1 added",
+    "+ ¶4: #. Notify the support desk."
+  ],
+  "absent": [
+    "~",
+    "format"
+  ]
+}

@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+paragraphs: 1 changed
+
+@@ comments › Dana Reviewer on "Friday 14 March" @@
+~ ¶1: Is this date confirmed{+ by the client+}?

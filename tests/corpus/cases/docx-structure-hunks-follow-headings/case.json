@@ -1,0 +1,12 @@
+{
+  "description": "Edits under two headings come out as two hunks, each titled by its heading.",
+  "args": [],
+  "expect": [
+    "paragraphs: 2 changed",
+    "@@ body › 1 Scope @@\n~ ¶5:",
+    "@@ body › 3 Risks @@\n~ ¶10:"
+  ],
+  "absent": [
+    "2 Timeline"
+  ]
+}

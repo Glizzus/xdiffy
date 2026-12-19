@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+formatting: 1 change
+
+@@ body › 2 Timeline @@
+~ format ¶7 "Friday": color auto → FF0000; highlight none → yellow

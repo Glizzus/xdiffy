@@ -1,0 +1,13 @@
+{
+  "description": "Everything but the headings deleted.",
+  "args": [],
+  "expect": [
+    "paragraphs: 7 removed",
+    "- ¶2: This plan describes",
+    "@@ body › 3 Risks @@"
+  ],
+  "absent": [
+    "+ ¶",
+    "~ ¶"
+  ]
+}

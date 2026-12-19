@@ -1,0 +1,10 @@
+{
+  "description": "A style nothing in the document uses is redefined: not reported.",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@"
+  ]
+}

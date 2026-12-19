@@ -1,0 +1,10 @@
+{
+  "description": "Two pictures; the second one replaced.",
+  "args": [],
+  "expect": [
+    "~ image 2 \"Partner logo\": content png"
+  ],
+  "absent": [
+    "image 1"
+  ]
+}

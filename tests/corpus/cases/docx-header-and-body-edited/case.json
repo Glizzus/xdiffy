@@ -1,0 +1,10 @@
+{
+  "description": "One edit in the body, one in the header: the body comes first.",
+  "args": [],
+  "expect": [
+    "paragraphs: 2 changed",
+    "@@ body › 2 Timeline @@\n~ ¶7:",
+    "@@ header @@\n~ ¶1: Acme Ltd — Migration Plan — draft [-2-]{+3+}"
+  ],
+  "absent": []
+}

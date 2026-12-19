@@ -1,0 +1,8 @@
+--- old.docx
++++ new.docx
+formatting: 3 changes
+
+@@ body @@
+~ format ¶1 "internal": small-caps off → on
+~ format ¶1 "only": caps off → on
+~ format ¶1 "Draft 3": hidden off → on

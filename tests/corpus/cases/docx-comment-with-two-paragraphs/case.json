@@ -1,0 +1,9 @@
+{
+  "description": "A comment of two paragraphs gains a third.",
+  "args": [],
+  "expect": [
+    "+ ¶3: Please check before Thursday.",
+    "paragraphs: 1 added"
+  ],
+  "absent": []
+}

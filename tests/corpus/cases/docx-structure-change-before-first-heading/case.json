@@ -1,0 +1,11 @@
+{
+  "description": "A change above the first heading has no section to name.",
+  "args": [],
+  "expect": [
+    "@@ body @@\n~ ¶2:",
+    "[-each-]{+every+} step."
+  ],
+  "absent": [
+    "›"
+  ]
+}

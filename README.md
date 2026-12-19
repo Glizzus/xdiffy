@@ -1,7 +1,7 @@
 # xdiffy
 
-A semantic, text-first diff for `.xlsx` workbooks — built for reviewing Excel
-**templates**: their values, styles and formatting.
+A semantic, text-first diff for `.xlsx` workbooks and `.docx` documents — built
+for reviewing Office **templates**: their content, styles and formatting.
 
 It sits between two bad options: XML surgery on the zipped parts, and opening
 two Excel windows side by side. xdiffy compares what a person *sees* — cell
@@ -30,7 +30,34 @@ sheets: 2 modified, 1 added · cells: 2 changed, 6 added · rows: +1 · formatti
 + row 1: A1 "v2: sprocket line, new header colour"
 ```
 
+The same command compares Word documents:
+
+```console
+$ xdiffy old.docx new.docx
+--- old.docx
++++ new.docx
+paragraphs: 3 changed, 2 added · table cells: 1 changed
+
+@@ body › 1 Services @@
++ ¶7: #. Quarterly security review of the platform.
+
+@@ body › 2 Fees @@
+~ ¶9: The Client will pay a monthly fee of [-4,500-]{+4,950+} euros, invoiced in arrears.
+~ table 1 R3C2: [-2-]{+1+} working [-days-]{+day+}
+
+@@ body › 3 Term and termination @@
+~ ¶11: Either party may terminate this agreement with [-30-]{+90+} days written notice.
+
+@@ header @@
+~ ¶1: Draft [-1-]{+2+} — for discussion
+
+@@ comments (added) › Dana Reviewer on "90 days" @@
++ ¶1: Legal asked for 90 days.
+```
+
 ## What it understands
+
+### Workbooks (`.xlsx`)
 
 | Area | Details |
 |---|---|
@@ -41,6 +68,23 @@ sheets: 2 modified, 1 added · cells: 2 changed, 6 added · rows: +1 · formatti
 | **Layout** | Column widths, row heights, hidden rows/columns, merges, freeze panes, conditional formats, data validations, hyperlinks, comments, tables, autofilter, tab colour, sheet visibility/protection, page orientation/paper/scale. |
 | **Workbook** | Sheets added / removed / renamed (detected by content) / reordered, defined names, date system (1900/1904), images and charts (by content hash). |
 | **Ignored on purpose** | Document metadata, calc chain, style-table reshuffling, shared-string order, cached formula results (opt in with `--cached-values`), view state. A load-and-save round trip through another tool diffs as "no differences". |
+
+### Documents (`.docx`)
+
+| Area | Details |
+|---|---|
+| **Text** | A document is read as stories — body, headers, footers, footnotes, endnotes, comments — of paragraphs, tables and images. Paragraphs are lined up first, so an inserted paragraph is *one* insertion; a paired paragraph gets a word-level diff, `[-old-]{+new+}`. Hunks are titled by the heading they fall under. |
+| **Moves** | A paragraph or table that reappears elsewhere unchanged is reported once, as moved (`> ¶9 (moved from ¶4)`), when it has at least four words. |
+| **Formatting** | Effective formatting is resolved through document defaults, paragraph style, character style and direct formatting (theme fonts included), then compared on the text both versions share: `~ format ¶3 "deadline": bold off → on`. A changed style *definition* is reported once under `@@ styles @@`, not at every paragraph that uses the style. |
+| **Lists** | Kind (bullet or numbered) and level. The label is not compared: inserting an item renumbers nothing. |
+| **Tables** | Compared like small sheets: rows and columns are aligned, cells are addressed `R3C2`, and a changed cell gets a word-level diff. |
+| **Images** | SHA-256 of the file, plus size on the page, alt text and placement (inline or floating, wrap). |
+| **Tracked changes** | Read as if accepted. The summary line says how many are pending on each side. |
+| **Page setup** | Paper size, orientation, margins. |
+| **Ignored on purpose** | How text is cut into runs, revision ids, proofing marks, bookmarks, namespace prefixes, style and numbering ids, part names, cached results of page-number and date fields, settings and metadata. The same document saved by another program diffs as "no differences". |
+
+Which of the two a file is, is decided by what its archive holds, not by its
+name.
 
 ## Install
 
@@ -55,8 +99,8 @@ No runtime dependencies. Builds on Linux, macOS and Windows.
 ## Usage
 
 ```text
-xdiffy [diff] [OPTIONS] <OLD> <NEW>     Compare two workbooks
-xdiffy show [OPTIONS] <FILE>            Dump one workbook as stable text
+xdiffy [diff] [OPTIONS] <OLD> <NEW>     Compare two workbooks or two documents
+xdiffy show [OPTIONS] <FILE>            Dump one workbook or document as stable text
 ```
 
 `<OLD>`/`<NEW>` can be a path, a git object such as `HEAD~1:templates/invoice.xlsx`,
@@ -121,21 +165,43 @@ otherwise shows only "Binary file not shown", and updates it on every push.
 
 Values are literals: `"text"`, `42`, `TRUE`, `#N/A`, `2024-01-31`, `=SUM(A1:A9)`.
 
+For documents:
+
+```text
++ added    - removed    ~ modified    > moved
+@@ body › 2 Scope @@            the story, and the heading the changes fall under
+~ ¶7: … [-old-]{+new+} …        paragraph 7 of that story (numbered as in the new file), changed words marked
+> ¶9 (moved from ¶4): …         the same paragraph, elsewhere
+~ format ¶3 "deadline": …       formatting of those words (of the whole paragraph when none are quoted)
+~ table 1 R3C2: …               row 3, column 2 of the story's first table
++ table 1 row 5: a | b | c      a whole inserted row (or `column 2`)
+~ image 1 "Logo": content …     the story's first image
+```
+
+`#.` and `•` in front of a paragraph mark a numbered or bulleted list item;
+`[footnote]`, `[page break]` and the like stand for what is not text.
+
 ## Architecture
 
 ```text
 .xlsx bytes ──▶ xlsx::read ──▶ model::Workbook ──▶ diff::diff ──▶ diff::WorkbookDiff ──▶ render::{text, markdown, json}
                  (zip + XML)    (format-neutral)    (align + compare)   (frontend-neutral)      (frontends)
+
+.docx bytes ──▶ docx::read ──▶ doc_model::Document ──▶ diff::doc::diff ──▶ diff::doc::DocDiff ──▶ render::doc::{text, markdown, json}
 ```
 
 | Module | Role |
 |---|---|
 | `src/xlsx/` | OOXML reader (workbook, shared strings, styles + theme). Rows go through a direct scanner (`rows.rs`) that hands anything unusual to the general XML parser; large sheets are read in parallel, and the two files of a pair share the parts they have in common |
+| `src/ooxml/` | What both readers share: the zip package, relationships, XML helpers, a small DOM, and telling a workbook from a document |
+| `src/docx/` | WordprocessingML reader: styles and numbering resolved to effective formatting (`styles.rs`), stories walked into blocks (`body.rs`) |
 | `src/model.rs` | What a person sees: cells, resolved styles, layout |
+| `src/doc_model.rs` | The same for documents: stories of paragraphs (text + formatted spans), tables and images |
+| `src/textdiff.rs` | Word tokens, similarity, and the word-level diff inside a paragraph or cell |
 | `src/align.rs` | Myers diff + similarity pairing for row/column alignment |
 | `src/formula.rs` | Reference scanner: shared-formula expansion, shift-aware formula comparison |
-| `src/diff.rs` | The diff engine and its serialisable result types |
-| `src/render/` | Frontends. Each consumes the same `WorkbookDiff`; adding one (HTML, SARIF, …) touches nothing else |
+| `src/diff/` | The diff engines and their serialisable result types (`mod.rs` workbooks, `doc.rs` documents) |
+| `src/render/` | Frontends. Each consumes the same `WorkbookDiff` (or `DocDiff`); adding one (HTML, SARIF, …) touches nothing else |
 
 The library crate (`xdiffy`) exposes all of this, so other tools can embed the
 engine and bring their own frontend.
@@ -153,10 +219,26 @@ engine and bring their own frontend.
 - A zero-byte file is read as an empty workbook (that is how added/deleted
   files arrive from git).
 
+Documents:
+
+- `.docx` / `.docm` / `.dotx` only (no legacy `.doc`, no `.odt`).
+- Tracked changes are read as accepted; who changed what is not shown, only
+  how many changes are pending.
+- Images are compared by SHA-256, size, alt text and placement: a re-encoded
+  picture that looks the same counts as changed.
+- Table styles are not resolved, and cell merges, borders, shading and column
+  widths are not compared; only the text and formatting inside the cells are.
+- List labels are not computed, so a changed number format or start value is
+  not reported.
+- Charts, SmartArt and embedded objects are not inspected; equations are read
+  as their text.
+- Short paragraphs pair less readily: under six words, two versions must share
+  more than half their words, or they are shown as one removal and one addition.
+
 ## Development
 
 ```sh
-cargo test            # unit tests, end-to-end tests, CLI tests and the workbook corpus
+cargo test            # unit tests, end-to-end tests, CLI tests and the corpus
 cargo clippy --all-targets
 cargo fmt
 cargo run --release --example bench            # time read / diff / render over the corpus
@@ -167,7 +249,7 @@ Pull requests are benchmarked against their base branch
 ([`bench.yml`](.github/workflows/bench.yml)): a phase that got more than 20%
 slower is reported as a warning on the pull request, never as a failure.
 
-The bulk of the testing is a corpus of 150 workbook pairs in
-[`tests/corpus`](tests/corpus/README.md): each has a stated intent, a golden
-diff, and is checked against a set of invariants. Add a case there whenever
-you find a workbook xdiffy gets wrong.
+The bulk of the testing is a corpus of 150 workbook pairs and 246 document
+pairs in [`tests/corpus`](tests/corpus/README.md): each has a stated intent, a
+golden diff, and is checked against a set of invariants. Add a case there
+whenever you find a file xdiffy gets wrong.

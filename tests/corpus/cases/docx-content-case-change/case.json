@@ -1,0 +1,9 @@
+{
+  "description": "Only the capitalisation of a word changes.",
+  "args": [],
+  "expect": [
+    "[-billing system-]{+Billing System+}",
+    "paragraphs: 1 changed"
+  ],
+  "absent": []
+}

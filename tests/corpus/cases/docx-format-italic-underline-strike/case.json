@@ -1,0 +1,9 @@
+{
+  "description": "Italic, underline and strike-through applied to one word.",
+  "args": [],
+  "expect": [
+    "~ format ¶7 \"Friday\": italic off → on; underline none → single; strike off → on",
+    "formatting: 1 change"
+  ],
+  "absent": []
+}

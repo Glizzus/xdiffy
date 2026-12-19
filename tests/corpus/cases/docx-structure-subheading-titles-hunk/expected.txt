@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+paragraphs: 1 changed
+
+@@ body › 1.1 Exclusions @@
+~ ¶6: Reporting [-dashboards-]{+tools+} are out of scope for this phase.

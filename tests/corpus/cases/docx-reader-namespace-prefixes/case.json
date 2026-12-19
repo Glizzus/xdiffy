@@ -1,0 +1,11 @@
+{
+  "description": "Every part written with another namespace prefix (ns0: instead of w:), as XML libraries do.",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@",
+    "tracked"
+  ]
+}

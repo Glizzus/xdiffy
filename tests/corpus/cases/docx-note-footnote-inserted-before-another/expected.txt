@@ -1,0 +1,9 @@
+--- old.docx
++++ new.docx
+paragraphs: 1 changed, 1 added
+
+@@ body › 1 Scope @@
+~ ¶4: …the billing system and the customer portal.{+[footnote]+}
+
+@@ footnotes @@
++ ¶1: The partner portal is excluded.

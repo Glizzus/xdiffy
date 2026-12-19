@@ -1,0 +1,9 @@
+{
+  "description": "The header's text deleted, leaving the empty paragraph Word keeps: the same as no header.",
+  "args": [],
+  "expect": [
+    "@@ header (removed) @@",
+    "paragraphs: 1 removed"
+  ],
+  "absent": []
+}

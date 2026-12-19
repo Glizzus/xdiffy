@@ -1,0 +1,9 @@
+{
+  "description": "The nearest heading above a change titles its hunk, at whatever level.",
+  "args": [],
+  "expect": [
+    "@@ body › 1.1 Exclusions @@",
+    "Reporting [-dashboards-]{+tools+} are out of scope"
+  ],
+  "absent": []
+}

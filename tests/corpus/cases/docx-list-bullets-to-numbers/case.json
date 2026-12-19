@@ -1,0 +1,12 @@
+{
+  "description": "A bulleted list turned into a numbered one.",
+  "args": [],
+  "expect": [
+    "formatting: 4 changes",
+    "~ format ¶3: list bullet (level 1) → numbered (level 1)",
+    "~ format ¶6: list bullet (level 1) → numbered (level 1)"
+  ],
+  "absent": [
+    "paragraphs"
+  ]
+}

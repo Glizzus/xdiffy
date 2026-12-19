@@ -1,0 +1,11 @@
+{
+  "description": "A letter template saved by LibreOffice 4.2 (2014), re-saved by python-docx.",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@",
+    "tracked"
+  ]
+}

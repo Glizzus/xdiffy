@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+formatting: 1 change
+
+@@ body @@
+~ format ¶1 "st": position baseline → superscript

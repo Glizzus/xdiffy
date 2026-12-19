@@ -1,0 +1,9 @@
+--- old.docx
++++ new.docx
+tables: 1 moved
+
+@@ body @@
+> table 2 (moved from table 2): 3 rows × 2 columns
+    Warehouse | Stock
+    Rotterdam | 140
+    Leeds | 75

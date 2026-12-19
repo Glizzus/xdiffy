@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+table cells: 1 changed
+
+@@ body @@
+~ table 2 R3C2: [-75-]{+90+}

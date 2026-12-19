@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+formatting: 1 change
+
+@@ body › Open questions @@
+~ format ¶2: style Normal → heading 1; space-before 0pt → 12pt; space-after 8pt → 0pt; keep-with-next off → on; outline-level none → 1; font Calibri → Calibri Light; size 11pt → 16pt; color auto → 2F5496

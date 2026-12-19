@@ -1,0 +1,21 @@
+{
+  "description": "A Word document edited with python-docx: a word corrected, a paragraph added, two header cells filled in and a row added to the first table.",
+  "args": [],
+  "expect": [
+    "paragraphs: 1 changed, 1 added",
+    "table cells: 2 changed",
+    "table rows: +1",
+    "~ ¶1: Lorem ipsum dolor sit amet, [-consectetur-]{+consetetur+} adipiscing elit.",
+    "+ ¶2: Added with python-docx between the two tables.",
+    "~ table 1 R1C1: {+Name+}",
+    "~ table 1 R1C2: {+Role+}",
+    "+ table 1 row 3: Dana | Reviewer"
+  ],
+  "absent": [
+    "format",
+    "styles",
+    "header",
+    "footer",
+    "- table"
+  ]
+}

@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+paragraphs: 1 changed
+
+@@ body @@
+~ ¶217: …217: the system shall log event type 217 with a {+UTC +}timestamp.

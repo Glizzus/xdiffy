@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+paragraphs: 1 added
+
+@@ body @@
++ ¶2: Clause 1 sets out the obligations of the supplier regarding item 1. Clause 2 sets out the obligations of the supplier regarding item 2. Clause 3 sets out the obligations of the supplier regarding item…

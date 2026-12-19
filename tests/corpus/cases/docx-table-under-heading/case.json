@@ -1,0 +1,9 @@
+{
+  "description": "A table edit is listed under the heading the table sits below.",
+  "args": [],
+  "expect": [
+    "@@ body › 3 Risks @@",
+    "~ table 1 R2C2: [-140-]{+150+}"
+  ],
+  "absent": []
+}

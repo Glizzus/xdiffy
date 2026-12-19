@@ -1,0 +1,13 @@
+{
+  "description": "The one-word footer replaced by other words: nothing in common, so a removal and an addition. The header is untouched.",
+  "args": [],
+  "expect": [
+    "@@ footer @@",
+    "- ¶1: Confidential",
+    "+ ¶1: Internal use only"
+  ],
+  "absent": [
+    "@@ header",
+    "body"
+  ]
+}

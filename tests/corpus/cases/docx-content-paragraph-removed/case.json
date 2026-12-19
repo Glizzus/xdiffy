@@ -1,0 +1,12 @@
+{
+  "description": "A paragraph deleted.",
+  "args": [],
+  "expect": [
+    "paragraphs: 1 removed",
+    "- ¶5: Reporting dashboards are out of scope for this phase."
+  ],
+  "absent": [
+    "~ ¶",
+    "+ ¶"
+  ]
+}

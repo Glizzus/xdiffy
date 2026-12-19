@@ -1,0 +1,12 @@
+{
+  "description": "--no-style hides pure formatting changes, direct and by style.",
+  "args": [
+    "--no-style"
+  ],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@"
+  ]
+}

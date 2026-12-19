@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+paragraphs: 1 changed
+
+@@ body @@
+~ ¶2: …will be carried out and who is responsible for [-each-]{+every+} step.

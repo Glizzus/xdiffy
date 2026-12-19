@@ -1,0 +1,11 @@
+{
+  "description": "The alternative text of a picture rewritten.",
+  "args": [],
+  "expect": [
+    "~ image 1 \"Company logo, blue on white\": alt \"Company logo\" → \"Company logo, blue on white\""
+  ],
+  "absent": [
+    "content",
+    "size"
+  ]
+}

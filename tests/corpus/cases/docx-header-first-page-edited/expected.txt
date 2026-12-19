@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+paragraphs: 1 changed
+
+@@ first-page header @@
+~ ¶1: Acme Ltd — [-Project-]{+Programme+} Office

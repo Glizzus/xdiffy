@@ -1,0 +1,16 @@
+{
+  "description": "A table and the paragraph after it trade places: one of the two is reported as moved, nothing as changed.",
+  "args": [],
+  "expect": [
+    "tables: 1 moved",
+    "> table 2 (moved from table 2): 3 rows × 2 columns"
+  ],
+  "absent": [
+    "table cells",
+    "table rows",
+    "+ table",
+    "- table",
+    "+ ¶",
+    "- ¶"
+  ]
+}

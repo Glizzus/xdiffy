@@ -1,0 +1,10 @@
+{
+  "description": "A paragraph moved with tracking on, then the document with the paragraph simply moved: the same text in the same order.",
+  "args": [],
+  "expect": [
+    "no differences · tracked changes pending: 1 (1 move) → 0"
+  ],
+  "absent": [
+    "@@"
+  ]
+}

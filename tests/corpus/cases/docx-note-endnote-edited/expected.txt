@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+paragraphs: 1 changed
+
+@@ endnotes @@
+~ ¶1: Source: annual report [-2019-]{+2020+}.

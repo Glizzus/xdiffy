@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+images: 1 changed
+
+@@ body @@
+~ image 1 "Company logo, blue on white": alt "Company logo" → "Company logo, blue on white"

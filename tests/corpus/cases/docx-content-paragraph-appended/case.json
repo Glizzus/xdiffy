@@ -1,0 +1,10 @@
+{
+  "description": "A paragraph added at the very end.",
+  "args": [],
+  "expect": [
+    "paragraphs: 1 added",
+    "@@ body › 3 Risks @@",
+    "+ ¶12: The core team consists of four engineers and one project manager."
+  ],
+  "absent": []
+}

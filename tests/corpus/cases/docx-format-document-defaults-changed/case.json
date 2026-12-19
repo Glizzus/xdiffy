@@ -1,0 +1,14 @@
+{
+  "description": "The document's default font and size change: one line for the defaults, none for each style that inherits them.",
+  "args": [],
+  "expect": [
+    "@@ styles @@",
+    "~ style (document defaults): font Calibri → Georgia; size 11pt → 12pt",
+    "styles: 1 change"
+  ],
+  "absent": [
+    "style Normal",
+    "style Title",
+    "format ¶"
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "description": "A picture deleted.",
+  "args": [],
+  "expect": [
+    "images: 1 removed",
+    "- image 1: \"Company logo\" png"
+  ],
+  "absent": [
+    "paragraphs"
+  ]
+}

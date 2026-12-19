@@ -1,0 +1,9 @@
+{
+  "description": "\"Page break before\" switched on for a heading.",
+  "args": [],
+  "expect": [
+    "@@ body › 3 Risks @@",
+    "~ format ¶9: page-break-before off → on"
+  ],
+  "absent": []
+}

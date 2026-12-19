@@ -1,0 +1,8 @@
+{
+  "description": "A floating picture dragged three centimetres to the right.",
+  "args": [],
+  "expect": [
+    "placement floating, square wrap, at 2.00 cm from column / 1.00 cm from paragraph → floating, square wrap, at 5.00 cm from column / 1.00 cm from paragraph"
+  ],
+  "absent": []
+}

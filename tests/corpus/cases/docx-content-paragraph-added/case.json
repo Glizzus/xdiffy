@@ -1,0 +1,13 @@
+{
+  "description": "A paragraph inserted between two others.",
+  "args": [],
+  "expect": [
+    "paragraphs: 1 added",
+    "@@ body › 1 Scope @@",
+    "+ ¶5: The core team consists of four engineers and one project manager."
+  ],
+  "absent": [
+    "~ ¶",
+    "- ¶"
+  ]
+}

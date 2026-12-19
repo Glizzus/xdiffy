@@ -1,0 +1,9 @@
+{
+  "description": "A comment saved by LibreOffice 6.0; its second line is edited.",
+  "args": [],
+  "expect": [
+    "@@ comments › Unbekannter Autor @@",
+    "~ ¶3: This is the [-second-]{+last+} line"
+  ],
+  "absent": []
+}

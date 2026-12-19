@@ -1,0 +1,12 @@
+{
+  "description": "A footnote inserted earlier in the text than the existing one: Word renumbers, the diff shows one new note.",
+  "args": [],
+  "expect": [
+    "@@ footnotes @@",
+    "+ ¶1: The partner portal is excluded.",
+    "paragraphs: 1 changed, 1 added"
+  ],
+  "absent": [
+    "Tuesdays"
+  ]
+}

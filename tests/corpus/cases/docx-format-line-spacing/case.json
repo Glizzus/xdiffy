@@ -1,0 +1,8 @@
+{
+  "description": "A paragraph set to 1.5 line spacing.",
+  "args": [],
+  "expect": [
+    "~ format ¶7: line-spacing 1.08× → 1.5×"
+  ],
+  "absent": []
+}

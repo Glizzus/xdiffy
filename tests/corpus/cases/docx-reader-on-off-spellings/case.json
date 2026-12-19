@@ -1,0 +1,11 @@
+{
+  "description": "On/off properties spelled <w:b/>, w:val=\"1\", \"true\" and \"on\"; off spelled \"0\", \"false\" or left out.",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@",
+    "tracked"
+  ]
+}

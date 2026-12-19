@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+formatting: 1 change
+
+@@ body › 3 Risks @@
+~ format ¶9: style heading 1 → heading 2; space-before 12pt → 2pt; outline-level 1 → 2; size 16pt → 13pt

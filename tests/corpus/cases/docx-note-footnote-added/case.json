@@ -1,0 +1,11 @@
+{
+  "description": "A footnote added: its mark appears in the sentence, its text under footnotes.",
+  "args": [],
+  "expect": [
+    "paragraphs: 1 changed, 1 added",
+    "~ ¶7: …for the first milestone is Friday 14 March.{+[footnote]+}",
+    "@@ footnotes (added) @@",
+    "+ ¶1: Subject to approval by the board."
+  ],
+  "absent": []
+}

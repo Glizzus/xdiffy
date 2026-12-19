@@ -1,0 +1,11 @@
+{
+  "description": "Revision-save ids (rsid attributes) on every paragraph, run and table row.",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@",
+    "tracked"
+  ]
+}

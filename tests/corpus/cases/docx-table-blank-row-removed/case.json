@@ -1,0 +1,11 @@
+{
+  "description": "One of three blank rows deleted.",
+  "args": [],
+  "expect": [
+    "table rows: -1"
+  ],
+  "absent": [
+    "~",
+    "+ table"
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "description": "An empty paragraph (a blank line) added.",
+  "args": [],
+  "expect": [
+    "paragraphs: 1 added",
+    "+ ¶5: (empty paragraph)"
+  ],
+  "absent": []
+}

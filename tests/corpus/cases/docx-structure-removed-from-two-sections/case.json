@@ -1,0 +1,10 @@
+{
+  "description": "Paragraphs deleted in two sections: each removal is listed under its own (old) heading.",
+  "args": [],
+  "expect": [
+    "paragraphs: 2 removed",
+    "@@ body › 1 Scope @@\n- ¶5:",
+    "@@ body › 3 Risks @@\n- ¶11:"
+  ],
+  "absent": []
+}

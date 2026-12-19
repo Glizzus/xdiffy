@@ -1,0 +1,12 @@
+{
+  "description": "Right-to-left Arabic text with hyperlinks, saved by LibreOffice 24.2; a Latin word inside it is changed.",
+  "args": [],
+  "expect": [
+    "paragraphs: 1 changed",
+    "Reino de [-España-]{+Espana+}"
+  ],
+  "absent": [
+    "format",
+    "¶2"
+  ]
+}

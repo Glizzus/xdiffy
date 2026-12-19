@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+paragraphs: 1 added
+
+@@ comments (added) › Dana Reviewer @@
++ ¶1: Is this date confirmed?

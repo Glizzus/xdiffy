@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+formatting: 1 change
+
+@@ body › 2 Timeline @@
+~ format ¶7: space-before 0pt → 12pt; space-after 8pt → 0pt

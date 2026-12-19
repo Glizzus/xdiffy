@@ -1,0 +1,11 @@
+{
+  "description": "Bold applied directly on one side, through the Strong character style on the other: the same to a reader.",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@",
+    "tracked"
+  ]
+}

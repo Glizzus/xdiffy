@@ -1,0 +1,13 @@
+{
+  "description": "One word made bold.",
+  "args": [],
+  "expect": [
+    "formatting: 1 change",
+    "@@ body › 2 Timeline @@",
+    "~ format ¶7 \"Friday\": bold off → on"
+  ],
+  "absent": [
+    "paragraphs",
+    "~ ¶7:"
+  ]
+}

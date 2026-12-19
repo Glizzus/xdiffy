@@ -1,0 +1,9 @@
+{
+  "description": "A table row inserted with tracking on.",
+  "args": [],
+  "expect": [
+    "table rows: +1 · tracked changes pending: 0 → 1 (1 insertion)",
+    "+ table 1 row 5: Doohickey | 3 | 7.00"
+  ],
+  "absent": []
+}

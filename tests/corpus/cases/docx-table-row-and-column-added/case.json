@@ -1,0 +1,10 @@
+{
+  "description": "A row and a column added at once.",
+  "args": [],
+  "expect": [
+    "table rows: +1 · table columns: +1",
+    "+ table 1 column 4: Total | 19.00 | 20.00 | 16.25 | 21.00",
+    "+ table 1 row 5: Doohickey | 3 | 7.00 | 21.00"
+  ],
+  "absent": []
+}

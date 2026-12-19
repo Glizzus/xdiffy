@@ -1,0 +1,10 @@
+{
+  "description": "A numbered list switched from 1. 2. 3. to a) b) c): labels are not compared, so nothing is reported.",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@"
+  ]
+}

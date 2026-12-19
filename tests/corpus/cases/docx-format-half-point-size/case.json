@@ -1,0 +1,8 @@
+{
+  "description": "A size of ten and a half points.",
+  "args": [],
+  "expect": [
+    "size 11pt → 10.5pt"
+  ],
+  "absent": []
+}

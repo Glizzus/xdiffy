@@ -1,0 +1,8 @@
+{
+  "description": "An inline picture made to float with square text wrapping.",
+  "args": [],
+  "expect": [
+    "~ image 1 \"Company logo\": placement inline → floating, square wrap, at 2.00 cm from column / 1.00 cm from paragraph"
+  ],
+  "absent": []
+}

@@ -1,0 +1,14 @@
+{
+  "description": "One word changed deep inside a long paragraph: the unchanged text far from it is elided.",
+  "args": [],
+  "expect": [
+    "paragraphs: 1 changed",
+    "[-regarding-]{+concerning+}",
+    "~ ¶1: …",
+    "item 7. Clause 8"
+  ],
+  "absent": [
+    "Clause 1 sets",
+    "item 12."
+  ]
+}

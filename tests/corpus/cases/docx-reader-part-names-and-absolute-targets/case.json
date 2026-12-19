@@ -1,0 +1,11 @@
+{
+  "description": "The main part under another name, and relationship targets written as absolute paths.",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@",
+    "tracked"
+  ]
+}

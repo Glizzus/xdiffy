@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+styles: 1 change
+
+@@ styles @@
+~ style Strong: color auto → C00000

@@ -1,0 +1,9 @@
+{
+  "description": "A table inside a cell: its rows read as lines of the cell.",
+  "args": [],
+  "expect": [
+    "~ table 1 R2C2: Includes:\\nWidget | [-2-]{+4+}\\nGadget | 1",
+    "table cells: 1 changed"
+  ],
+  "absent": []
+}

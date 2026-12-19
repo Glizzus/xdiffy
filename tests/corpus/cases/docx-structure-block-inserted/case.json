@@ -1,0 +1,13 @@
+{
+  "description": "Five paragraphs inserted together.",
+  "args": [],
+  "expect": [
+    "paragraphs: 5 added",
+    "+ ¶5: Workstream 1",
+    "+ ¶9: Workstream 5"
+  ],
+  "absent": [
+    "~ ¶",
+    "- ¶"
+  ]
+}

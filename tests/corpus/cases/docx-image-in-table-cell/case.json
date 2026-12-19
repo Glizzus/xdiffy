@@ -1,0 +1,9 @@
+{
+  "description": "A picture inside a table cell is replaced: it shows as a change to the cell.",
+  "args": [],
+  "expect": [
+    "table cells: 1 changed",
+    "~ table 1 R2C1: Widget\\n[image: \"Company logo\" png"
+  ],
+  "absent": []
+}

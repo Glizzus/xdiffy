@@ -1,0 +1,11 @@
+{
+  "description": "The body font named through the theme on one side (minorHAnsi), by its name on the other (Calibri).",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@",
+    "tracked"
+  ]
+}

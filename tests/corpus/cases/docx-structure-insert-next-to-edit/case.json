@@ -1,0 +1,10 @@
+{
+  "description": "A paragraph inserted directly above one that is edited: the edit is still an edit.",
+  "args": [],
+  "expect": [
+    "paragraphs: 1 changed, 1 added",
+    "+ ¶7: The core team consists of four engineers and one project manager.",
+    "~ ¶8: The deadline for the first milestone is [-Friday-]{+Monday+} 14 March."
+  ],
+  "absent": []
+}

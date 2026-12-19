@@ -1,0 +1,9 @@
+{
+  "description": "A floating picture sent behind the text.",
+  "args": [],
+  "expect": [
+    "placement floating, square wrap,",
+    "→ floating, behind text,"
+  ],
+  "absent": []
+}

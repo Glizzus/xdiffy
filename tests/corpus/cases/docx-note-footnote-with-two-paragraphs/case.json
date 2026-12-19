@@ -1,0 +1,9 @@
+{
+  "description": "A footnote of two paragraphs; the second is edited.",
+  "args": [],
+  "expect": [
+    "@@ footnotes @@",
+    "~ ¶2: See the minutes of the [-January-]{+February+} meeting."
+  ],
+  "absent": []
+}

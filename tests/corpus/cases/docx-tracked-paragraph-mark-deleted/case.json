@@ -1,0 +1,10 @@
+{
+  "description": "A tracked deletion of a paragraph mark joins two paragraphs: read as the one paragraph it will be.",
+  "args": [],
+  "expect": [
+    "no differences · tracked changes pending: 0 → 1 (1 deletion)"
+  ],
+  "absent": [
+    "@@"
+  ]
+}

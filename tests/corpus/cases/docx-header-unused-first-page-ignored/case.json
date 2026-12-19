@@ -1,0 +1,10 @@
+{
+  "description": "A first-page header that is in the file but switched off is edited: nobody sees it, nothing is reported.",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@"
+  ]
+}

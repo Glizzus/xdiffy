@@ -1,0 +1,11 @@
+{
+  "description": "Two sections with their own headers; the second section's header is edited.",
+  "args": [],
+  "expect": [
+    "@@ header (section 2) @@",
+    "~ ¶1: Part two{+ — appendix+}"
+  ],
+  "absent": [
+    "@@ header @@"
+  ]
+}

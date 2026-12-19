@@ -1,0 +1,11 @@
+{
+  "description": "Indents as left/right or start/end, and left alignment stated or left to default.",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@",
+    "tracked"
+  ]
+}

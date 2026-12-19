@@ -1,0 +1,11 @@
+{
+  "description": "One word inserted into a sentence.",
+  "args": [],
+  "expect": [
+    "paragraphs: 1 changed",
+    "~ ¶4: The project covers the billing system and the {+new +}customer portal."
+  ],
+  "absent": [
+    "[-"
+  ]
+}

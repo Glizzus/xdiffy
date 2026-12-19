@@ -1,0 +1,11 @@
+{
+  "description": "A body paragraph turned into a heading: the style change and what it does to the text.",
+  "args": [],
+  "expect": [
+    "~ format ¶2: style Normal → heading 1;",
+    "size 11pt → 16pt",
+    "color auto → 2F5496",
+    "formatting: 1 change"
+  ],
+  "absent": []
+}

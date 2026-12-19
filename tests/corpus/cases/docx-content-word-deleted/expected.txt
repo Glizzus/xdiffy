@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+paragraphs: 1 changed
+
+@@ body › 3 Risks @@
+~ ¶10: The [-main -]risk is a delay in the delivery of the new…

@@ -1,0 +1,7 @@
+--- old.docx
++++ new.docx
+paragraphs: 2 added
+
+@@ body @@
++ ¶5:   • Include archived customers.
++ ¶6:   • Exclude test accounts.

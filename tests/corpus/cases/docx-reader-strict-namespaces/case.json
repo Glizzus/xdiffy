@@ -1,0 +1,11 @@
+{
+  "description": "The same document as Strict Open XML: purl.oclc.org namespaces, and lengths written with units (595.3pt, 11pt).",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@",
+    "tracked"
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "description": "A second space typed between two words is a (small) text change.",
+  "args": [],
+  "expect": [
+    "paragraphs: 1 changed",
+    "~ ¶1: Payment is due[- -]{+  +}within 30 days."
+  ],
+  "absent": []
+}

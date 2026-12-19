@@ -1,0 +1,8 @@
+{
+  "description": "A paragraph indented with a hanging first line.",
+  "args": [],
+  "expect": [
+    "~ format ¶7: indent-left 0pt → 36pt; first-line 0pt → -18pt"
+  ],
+  "absent": []
+}

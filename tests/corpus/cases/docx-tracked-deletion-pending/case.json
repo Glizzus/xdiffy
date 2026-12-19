@@ -1,0 +1,9 @@
+{
+  "description": "A tracked deletion against the original: the deleted words are gone.",
+  "args": [],
+  "expect": [
+    "tracked changes pending: 0 → 1 (1 deletion)",
+    "~ ¶10: The [-main -]risk is a delay"
+  ],
+  "absent": []
+}

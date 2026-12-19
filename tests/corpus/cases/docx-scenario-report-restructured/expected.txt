@@ -1,0 +1,17 @@
+--- old.docx
++++ new.docx
+paragraphs: 1 changed, 1 added, 1 removed, 2 moved · table rows: -1
+
+@@ body › 1 Scope @@
+- ¶3: 1 Scope
+
+@@ body › 3 Risks @@
+~ ¶8: The approved budget is [-120,000-]{+135,000+} euros including contingency.
+
+@@ body › 4 Stock @@
+- table 1 row 3: Leeds | 75
+
+@@ body › 5 Out of scope @@
++ ¶11: 5 Out of scope
+> ¶12 (moved from ¶4): The project covers the billing system and the customer portal.
+> ¶13 (moved from ¶5): Reporting dashboards are out of scope for this phase.

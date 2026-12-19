@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+paragraphs: 1 moved
+
+@@ body › 2 Timeline @@
+> ¶8 (moved from ¶7): The deadline for the first milestone is Friday 14 March.

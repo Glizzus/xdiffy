@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+paragraphs: 1 changed
+
+@@ header @@
+~ ¶1: Acme Ltd — Migration Plan — [-draft 2-]{+final+}

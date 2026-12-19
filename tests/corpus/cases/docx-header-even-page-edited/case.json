@@ -1,0 +1,9 @@
+{
+  "description": "Odd and even pages have different headers; the even one is edited.",
+  "args": [],
+  "expect": [
+    "@@ even-page header @@",
+    "~ ¶1: Acme {+Holdings +}Ltd"
+  ],
+  "absent": []
+}

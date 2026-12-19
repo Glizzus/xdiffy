@@ -1,0 +1,9 @@
+--- old.docx
++++ new.docx
+paragraphs: 2 changed
+
+@@ body › 2 Timeline @@
+~ ¶7: The deadline for the first milestone is [-Friday-]{+Monday+} 14 March.
+
+@@ header @@
+~ ¶1: Acme Ltd — Migration Plan — draft [-2-]{+3+}

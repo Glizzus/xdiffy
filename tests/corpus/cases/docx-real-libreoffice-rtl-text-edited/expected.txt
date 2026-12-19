@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+paragraphs: 1 changed
+
+@@ body @@
+~ ¶1: …رسمياً مملكة إسبانيا (الإسبانية: Reino de [-España-]{+Espana+}) هي دولة ذات سيادة وعضو في الاتحاد الأوروبي تقع…

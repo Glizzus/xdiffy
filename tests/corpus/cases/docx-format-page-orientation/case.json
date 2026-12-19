@@ -1,0 +1,12 @@
+{
+  "description": "The page turned to landscape.",
+  "args": [],
+  "expect": [
+    "page setup: 1 change",
+    "@@ document @@",
+    "~ page size: 21.00×29.70 cm portrait → 29.70×21.00 cm landscape"
+  ],
+  "absent": [
+    "body"
+  ]
+}

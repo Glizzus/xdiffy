@@ -1,0 +1,11 @@
+{
+  "description": "A two-section Word document with header and footer, re-saved by python-docx.",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@",
+    "tracked"
+  ]
+}

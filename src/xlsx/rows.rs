@@ -527,11 +527,11 @@ pub(super) fn scan(xml: &[u8], sst: &[SharedStr], chunk_bytes: usize, max_chunks
 
 #[cfg(test)]
 mod tests {
+    use super::super::Pkg;
     use super::super::sheet::{parse_chunked, parse_general};
-    use super::super::{Pkg, Zip, read_part};
     use super::*;
     use crate::model::Sheet;
-    use std::io::Cursor;
+    use crate::ooxml::read_part;
     use std::path::Path;
     use std::sync::Arc;
 
@@ -548,10 +548,9 @@ mod tests {
         let mut sheets = Vec::new();
         for file in files {
             let Ok(bytes) = std::fs::read(&file) else { continue };
-            let Ok(zip) = Zip::new(Cursor::new(&bytes[..])) else { continue };
+            let Ok(mut pkg) = Pkg::open(&bytes, None) else { continue };
             let names: Vec<String> =
-                zip.file_names().filter(|n| n.contains("worksheets/") && n.ends_with(".xml")).map(String::from).collect();
-            let mut pkg = Pkg { zip, bytes: &bytes, cache: None };
+                pkg.zip.file_names().filter(|n| n.contains("worksheets/") && n.ends_with(".xml")).map(String::from).collect();
             sheets.extend(names.iter().filter_map(|n| read_part(&mut pkg, n)).map(|x| x.to_vec()));
         }
         sheets

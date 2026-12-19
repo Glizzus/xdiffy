@@ -1,0 +1,13 @@
+{
+  "description": "A bulleted list from Word; one item is renamed.",
+  "args": [],
+  "expect": [
+    "- ¶2: • Banana",
+    "+ ¶2: • Blueberry",
+    "paragraphs: 1 added, 1 removed"
+  ],
+  "absent": [
+    "Apple",
+    "format"
+  ]
+}

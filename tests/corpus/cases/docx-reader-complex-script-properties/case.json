@@ -1,0 +1,11 @@
+{
+  "description": "Bold and size set for complex scripts only (bCs, szCs), which Latin text does not use.",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@",
+    "tracked"
+  ]
+}

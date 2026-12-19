@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+paragraphs: 1 added
+
+@@ comments › Dana Reviewer on "Friday 14 March" @@
++ ¶3: Please check before Thursday.

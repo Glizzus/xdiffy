@@ -2,34 +2,38 @@ use std::io::{IsTerminal, Write};
 use std::process::ExitCode;
 use xdiffy::diff::{self, Options};
 use xdiffy::model::Workbook;
+use xdiffy::ooxml::{Format, sniff};
 use xdiffy::render::{self, RenderOptions, show};
 
 const HELP: &str = "\
-xdiffy — a semantic, text-first diff for .xlsx workbooks
+xdiffy — a semantic, text-first diff for .xlsx workbooks and .docx documents
 
 USAGE:
-    xdiffy [diff] [OPTIONS] <OLD> <NEW>     Compare two workbooks
-    xdiffy show [OPTIONS] <FILE>            Dump one workbook as stable text
+    xdiffy [diff] [OPTIONS] <OLD> <NEW>     Compare two workbooks or two documents
+    xdiffy show [OPTIONS] <FILE>            Dump one file as stable text
 
     <OLD>/<NEW>/<FILE> may be a path, a git object like HEAD~1:path/to/file.xlsx,
-    or /dev/null (an empty workbook, for added/deleted files).
+    or /dev/null (an empty file, for added/deleted files).
+    The format is told from what the file contains, not from its name.
     Called with git's 7 external-diff arguments, xdiffy acts as GIT_EXTERNAL_DIFF.
 
 OPTIONS:
     -f, --format <text|markdown|json>   Output frontend [default: text]
-    -s, --sheet <NAME>                  Only this sheet (repeatable)
-        --no-style                      Ignore cell formatting
-        --no-layout                     Ignore widths, merges, validations, names, ...
+    -s, --sheet <NAME>                  Only this sheet (repeatable; workbooks)
+        --no-style                      Ignore formatting
+        --no-layout                     Ignore widths, merges, validations, names, page setup, ...
         --content-only                  Shorthand for --no-style --no-layout
-        --cached-values                 Also compare/show cached formula results
+        --cached-values                 Also compare/show cached formula results (workbooks)
         --no-align                      Compare cell-by-cell; don't detect inserted rows/columns
+                                        (workbooks)
         --stat                          Summary only
-        --max-changes <N>               Max lines per sheet (0 = unlimited)
+        --max-changes <N>               Max lines per sheet or document section (0 = unlimited)
                                         [default: 0 for text/json, 150 for markdown]
-        --max-cell-chars <N>            Clip long cell values (0 = never) [default: 200]
+        --max-cell-chars <N>            Clip long cell values and paragraphs (0 = never)
+                                        [default: 200]
         --label <NAME>                  Name shown in the header instead of the two paths
         --color <auto|always|never>     [default: auto]
-        --exit-code                     Exit 1 if the workbooks differ (like git diff)
+        --exit-code                     Exit 1 if the files differ (like git diff)
     -q, --quiet                         No output; implies --exit-code
     -h, --help                          Show this help
     -V, --version                       Show version
@@ -41,6 +45,7 @@ GIT INTEGRATION:
     echo '*.xlsx diff=xlsx' >> .gitattributes
     git config diff.xlsx.textconv 'xdiffy show'      # readable `git diff` / `git log -p`
     xdiffy HEAD:template.xlsx template.xlsx          # semantic diff of uncommitted edits
+    (the same works for *.docx)
 ";
 
 #[derive(Default)]
@@ -141,8 +146,17 @@ fn load_bytes(spec: &str) -> Result<Vec<u8>, String> {
     }
 }
 
-fn load(spec: &str) -> Result<Workbook, String> {
-    xdiffy::xlsx::read(&load_bytes(spec)?).map_err(|e| format!("{spec}: {e}"))
+/// Is this a document rather than a workbook? What the archive holds decides;
+/// for something that is neither, the name is all there is to go by.
+fn is_document(spec: &str, bytes: &[u8]) -> Option<bool> {
+    match sniff(bytes) {
+        Some(f) => Some(f == Format::Docx),
+        None if bytes.is_empty() => None,
+        None => {
+            let lower = spec.to_ascii_lowercase();
+            Some([".docx", ".docm", ".dotx", ".dotm"].iter().any(|ext| lower.ends_with(ext)))
+        }
+    }
 }
 
 /// A --sheet name that matches nothing is almost certainly a typo; failing
@@ -202,7 +216,17 @@ fn run() -> Result<ExitCode, String> {
         let [file] = cli.files.as_slice() else {
             return Err(format!("`xdiffy {}` takes exactly one file (see --help)", cli.command));
         };
-        let wb = load(file)?;
+        let bytes = load_bytes(file)?;
+        if is_document(file, &bytes) == Some(true) {
+            if !cli.diff.sheets.is_empty() {
+                return Err("--sheet applies to workbooks, and this is a document".into());
+            }
+            let doc = xdiffy::docx::read(&bytes).map_err(|e| format!("{file}: {e}"))?;
+            let o = show::ShowOptions { styles: cli.diff.styles, layout: cli.diff.layout, cached_values: false, sheets: vec![] };
+            emit(&if cli.format == "json" { render::doc::show_json(&doc, &o) } else { render::doc::show_text(&doc, &o) });
+            return Ok(ExitCode::SUCCESS);
+        }
+        let wb = xdiffy::xlsx::read(&bytes).map_err(|e| format!("{file}: {e}"))?;
         check_sheet_names(&cli.diff.sheets, &[&wb])?;
         let o = show::ShowOptions {
             styles: cli.diff.styles,
@@ -243,15 +267,41 @@ fn run() -> Result<ExitCode, String> {
             return Err(e);
         }
     };
-    let (wa, wb) = xdiffy::xlsx::read_pair(&a, &b);
-    let (wa, wb) = (wa.map_err(|e| format!("{old}: {e}")), wb.map_err(|e| format!("{new}: {e}")));
-    let (wa, wb) = (wa?, wb?);
-    check_sheet_names(&cli.diff.sheets, &[&wa, &wb])?;
-
     let (old_label, new_label) = match git_label.as_ref().or(cli.label.as_ref()) {
         Some(l) => (format!("a/{l}"), format!("b/{l}")),
         None => (old.clone(), new.clone()),
     };
+
+    // An empty side (/dev/null) is whatever the other side is.
+    let documents = match (is_document(old, &a), is_document(new, &b)) {
+        (Some(x), Some(y)) if x != y => {
+            let kind = |doc: bool| if doc { "a document" } else { "a workbook" };
+            return Err(format!("cannot compare {} with {}: {old} is {}, {new} is {}", kind(x), kind(y), kind(x), kind(y)));
+        }
+        (x, y) => x.or(y).unwrap_or(false),
+    };
+    if documents {
+        if !cli.diff.sheets.is_empty() {
+            return Err("--sheet applies to workbooks, and these are documents".into());
+        }
+        let da = xdiffy::docx::read(&a).map_err(|e| format!("{old}: {e}"))?;
+        let db = xdiffy::docx::read(&b).map_err(|e| format!("{new}: {e}"))?;
+        let d = diff::doc::diff(&da, &db, &old_label, &new_label, &cli.diff);
+        if !cli.quiet {
+            cli.render.max_changes = cli.max_changes.unwrap_or(if cli.format == "markdown" { 150 } else { 0 });
+            emit(&match cli.format.as_str() {
+                "json" => render::doc::json(&d),
+                "markdown" => render::doc::markdown(&d, &cli.render),
+                _ => render::doc::text(&d, &cli.render),
+            });
+        }
+        return Ok(if cli.exit_code && !d.identical { ExitCode::from(1) } else { ExitCode::SUCCESS });
+    }
+
+    let (wa, wb) = xdiffy::xlsx::read_pair(&a, &b);
+    let (wa, wb) = (wa.map_err(|e| format!("{old}: {e}")), wb.map_err(|e| format!("{new}: {e}")));
+    let (wa, wb) = (wa?, wb?);
+    check_sheet_names(&cli.diff.sheets, &[&wa, &wb])?;
     let d = diff::diff(&wa, &wb, &old_label, &new_label, &cli.diff);
 
     if !cli.quiet {

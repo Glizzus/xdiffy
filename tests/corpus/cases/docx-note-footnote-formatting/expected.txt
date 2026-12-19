@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+formatting: 1 change
+
+@@ footnotes @@
+~ format ¶1 "approval": italic off → on

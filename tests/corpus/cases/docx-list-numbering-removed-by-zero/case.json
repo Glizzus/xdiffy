@@ -1,0 +1,9 @@
+{
+  "description": "Numbering switched off on one item the way Word does it, with numId 0.",
+  "args": [],
+  "expect": [
+    "~ format ¶4: list bullet (level 1) → none",
+    "formatting: 1 change"
+  ],
+  "absent": []
+}

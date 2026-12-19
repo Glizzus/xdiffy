@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+paragraphs: 1 removed
+
+@@ body › 1 Scope @@
+- ¶5: Reporting dashboards are out of scope for this phase.

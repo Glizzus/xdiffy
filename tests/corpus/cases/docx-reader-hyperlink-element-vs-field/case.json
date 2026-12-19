@@ -1,0 +1,11 @@
+{
+  "description": "A hyperlink stored as a w:hyperlink element on one side, as a HYPERLINK field on the other.",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@",
+    "tracked"
+  ]
+}

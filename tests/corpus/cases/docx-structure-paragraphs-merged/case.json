@@ -1,0 +1,8 @@
+{
+  "description": "Two paragraphs joined into one.",
+  "args": [],
+  "expect": [
+    "paragraphs: 1 changed, 1 removed"
+  ],
+  "absent": []
+}

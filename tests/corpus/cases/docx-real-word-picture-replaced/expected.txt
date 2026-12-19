@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+images: 1 changed
+
+@@ body @@
+~ image 1: content png 110 bytes sha256:833ba5e2058b → png 74 bytes sha256:e41821d63181

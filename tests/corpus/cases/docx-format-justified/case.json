@@ -1,0 +1,8 @@
+{
+  "description": "A paragraph justified (w:jc both).",
+  "args": [],
+  "expect": [
+    "~ format ¶2: align left → justify"
+  ],
+  "absent": []
+}

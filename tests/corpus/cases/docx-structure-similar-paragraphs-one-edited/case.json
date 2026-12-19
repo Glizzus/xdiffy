@@ -1,0 +1,12 @@
+{
+  "description": "Near-identical paragraphs, one edited: the edit lands on the right one.",
+  "args": [],
+  "expect": [
+    "paragraphs: 1 changed",
+    "~ ¶4: Server 4 is hosted in the [-Frankfurt-]{+Dublin+} data centre"
+  ],
+  "absent": [
+    "¶3",
+    "¶5"
+  ]
+}

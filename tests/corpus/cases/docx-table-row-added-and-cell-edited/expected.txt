@@ -1,0 +1,7 @@
+--- old.docx
++++ new.docx
+table cells: 1 changed · table rows: +1
+
+@@ body @@
++ table 1 row 2: Doohickey | 3 | 7.00
+~ table 1 R5C2: [-5-]{+6+}

@@ -1,0 +1,7 @@
+--- old.docx
++++ new.docx
+paragraphs: 2 changed
+
+@@ body @@
+~ ¶1: Zoë Müller — Geschäftsführerin, [-東京-]{+大阪+}支社
+~ ¶2: Thanks [-🙏-]{+🎉+} for the review

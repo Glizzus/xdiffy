@@ -1,0 +1,12 @@
+{
+  "description": "The phrase a comment is attached to is edited; the comment itself is not.",
+  "args": [],
+  "expect": [
+    "paragraphs: 1 changed",
+    "@@ body › 2 Timeline @@",
+    "[-Friday 14-]{+Monday 17+} March"
+  ],
+  "absent": [
+    "comments"
+  ]
+}

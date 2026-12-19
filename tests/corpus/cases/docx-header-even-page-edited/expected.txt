@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+paragraphs: 1 changed
+
+@@ even-page header @@
+~ ¶1: Acme {+Holdings +}Ltd

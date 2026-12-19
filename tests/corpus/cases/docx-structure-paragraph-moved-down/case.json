@@ -1,0 +1,14 @@
+{
+  "description": "A paragraph moved from the first section to the last, unchanged.",
+  "args": [],
+  "expect": [
+    "paragraphs: 1 moved",
+    "@@ body › 3 Risks @@",
+    "> ¶10 (moved from ¶4): The project covers the billing system and the customer portal."
+  ],
+  "absent": [
+    "+ ¶",
+    "- ¶",
+    "~ ¶"
+  ]
+}

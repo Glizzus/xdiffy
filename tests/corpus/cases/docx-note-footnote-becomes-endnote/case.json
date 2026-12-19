@@ -1,0 +1,10 @@
+{
+  "description": "A footnote converted to an endnote.",
+  "args": [],
+  "expect": [
+    "14 March.[[-footnote-]{+endnote+}]",
+    "@@ footnotes (removed) @@",
+    "@@ endnotes (added) @@"
+  ],
+  "absent": []
+}

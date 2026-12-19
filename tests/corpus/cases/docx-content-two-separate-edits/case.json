@@ -1,0 +1,9 @@
+{
+  "description": "Two edits far apart in one paragraph stay two edits.",
+  "args": [],
+  "expect": [
+    "~ ¶1: The [-core-]{+extended+} team consists of four engineers and [-one-]{+two+} project manager.",
+    "paragraphs: 1 changed"
+  ],
+  "absent": []
+}

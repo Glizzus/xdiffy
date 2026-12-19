@@ -1,0 +1,12 @@
+{
+  "description": "A picture inserted above an existing one: one addition, and the old picture is not reported.",
+  "args": [],
+  "expect": [
+    "images: 1 added",
+    "+ image 1: \"Partner logo\" png"
+  ],
+  "absent": [
+    "~ image",
+    "Company logo"
+  ]
+}

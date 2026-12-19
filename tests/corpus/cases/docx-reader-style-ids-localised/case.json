@@ -1,0 +1,11 @@
+{
+  "description": "Style ids as a German Word writes them (berschrift1, Standard); the style names are the same.",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@",
+    "tracked"
+  ]
+}

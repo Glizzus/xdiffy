@@ -1,0 +1,11 @@
+{
+  "description": "Paragraphs and runs wrapped in content controls, smart tags and custom XML.",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@",
+    "tracked"
+  ]
+}

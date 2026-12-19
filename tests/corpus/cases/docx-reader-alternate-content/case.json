@@ -1,0 +1,11 @@
+{
+  "description": "Content stored twice, as a modern version and a fallback for old readers: read once.",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@",
+    "tracked"
+  ]
+}

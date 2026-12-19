@@ -1,0 +1,15 @@
+{
+  "description": "--content-only drops formatting and page setup but keeps the text change.",
+  "args": [
+    "--content-only"
+  ],
+  "expect": [
+    "paragraphs: 1 changed",
+    "[-Friday-]{+Monday+}"
+  ],
+  "absent": [
+    "format",
+    "document",
+    "margins"
+  ]
+}

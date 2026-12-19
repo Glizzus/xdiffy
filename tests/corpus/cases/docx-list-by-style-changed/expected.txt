@@ -1,0 +1,9 @@
+--- old.docx
++++ new.docx
+formatting: 4 changes
+
+@@ body @@
+~ format ¶3: style List Bullet → List Number; list bullet (level 1) → numbered (level 1)
+~ format ¶4: style List Bullet → List Number; list bullet (level 1) → numbered (level 1)
+~ format ¶5: style List Bullet → List Number; list bullet (level 1) → numbered (level 1)
+~ format ¶6: style List Bullet → List Number; list bullet (level 1) → numbered (level 1)

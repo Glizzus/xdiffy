@@ -1,0 +1,11 @@
+{
+  "description": "A new section: heading and paragraph. The hunk is titled by the new heading.",
+  "args": [],
+  "expect": [
+    "paragraphs: 2 added",
+    "@@ body › 4 Team @@",
+    "+ ¶12: 4 Team",
+    "+ ¶13: The core team consists of four engineers and one project manager."
+  ],
+  "absent": []
+}

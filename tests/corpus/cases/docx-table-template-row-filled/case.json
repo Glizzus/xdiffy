@@ -1,0 +1,12 @@
+{
+  "description": "A form with three blank rows; the first is filled in. The blank rows are all alike, yet it is the first that changed.",
+  "args": [],
+  "expect": [
+    "table cells: 2 changed",
+    "~ table 1 R2C1: {+Dana+}",
+    "~ table 1 R2C2: {+Reviewer+}"
+  ],
+  "absent": [
+    "row"
+  ]
+}

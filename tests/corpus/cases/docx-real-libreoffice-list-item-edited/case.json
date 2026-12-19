@@ -1,0 +1,11 @@
+{
+  "description": "A LibreOffice document with bulleted lists; a few words of one item are changed.",
+  "args": [],
+  "expect": [
+    "paragraphs: 1 changed",
+    "~ ¶6: 404 Not Found: The requested resource [-could-]{+does+} not [-be found-]{+exist+} on the server."
+  ],
+  "absent": [
+    "format"
+  ]
+}

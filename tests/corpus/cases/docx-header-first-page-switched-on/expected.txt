@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+paragraphs: 1 added
+
+@@ first-page header (added) @@
++ ¶1: Acme Ltd — Project Office

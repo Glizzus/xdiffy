@@ -1,0 +1,10 @@
+{
+  "description": "A heading demoted from level 1 to level 2.",
+  "args": [],
+  "expect": [
+    "~ format ¶9: style heading 1 → heading 2;",
+    "outline-level 1 → 2",
+    "size 16pt → 13pt"
+  ],
+  "absent": []
+}

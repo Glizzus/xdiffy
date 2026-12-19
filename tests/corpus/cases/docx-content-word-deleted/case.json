@@ -1,0 +1,12 @@
+{
+  "description": "One word deleted from a sentence.",
+  "args": [],
+  "expect": [
+    "paragraphs: 1 changed",
+    "@@ body › 3 Risks @@",
+    "~ ¶10: The [-main -]risk is a delay"
+  ],
+  "absent": [
+    "{+"
+  ]
+}

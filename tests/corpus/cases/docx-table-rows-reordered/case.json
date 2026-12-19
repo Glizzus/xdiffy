@@ -1,0 +1,12 @@
+{
+  "description": "A row moved to the bottom of its table: removed where it was, added where it is.",
+  "args": [],
+  "expect": [
+    "table rows: +1 -1",
+    "- table 1 row 2: Widget | 2 | 9.50",
+    "+ table 1 row 4: Widget | 2 | 9.50"
+  ],
+  "absent": [
+    "~"
+  ]
+}

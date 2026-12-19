@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+paragraphs: 1 changed
+
+@@ body › 1 Coverage of the project @@
+~ ¶3: 1 [-Scope-]{+Coverage+} of the project

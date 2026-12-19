@@ -1,0 +1,8 @@
+{
+  "description": "A cell emptied.",
+  "args": [],
+  "expect": [
+    "~ table 1 R4C3: [-3.25-]"
+  ],
+  "absent": []
+}

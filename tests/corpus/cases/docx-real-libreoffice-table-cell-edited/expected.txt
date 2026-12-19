@@ -1,0 +1,12 @@
+--- old.docx
++++ new.docx
+table cells: 7 changed
+
+@@ body @@
+~ table 1 R2C3: [-Spacing-]{+Padding+}
+~ table 2 R2C3: [-Spacing-]{+Padding+}
+~ table 3 R2C3: [-Spacing-]{+Padding+}
+~ table 4 R2C3: [-Spacing-]{+Padding+}
+~ table 5 R2C3: [-Spacing-]{+Padding+}
+~ table 6 R2C3: [-Spacing-]{+Padding+}
+~ table 7 R2C3: [-Spacing-]{+Padding+}

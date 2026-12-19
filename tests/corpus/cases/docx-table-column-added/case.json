@@ -1,0 +1,13 @@
+{
+  "description": "A column inserted between two others: one line for the column, none for the cells that shifted.",
+  "args": [],
+  "expect": [
+    "table columns: +1",
+    "+ table 1 column 2: SKU | W-1 | G-2 | Z-3"
+  ],
+  "absent": [
+    "~",
+    "table rows",
+    "table cells"
+  ]
+}

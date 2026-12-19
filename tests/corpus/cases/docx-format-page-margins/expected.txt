@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+page setup: 1 change
+
+@@ document @@
+~ margins: top 2.54 right 2.54 bottom 2.54 left 2.54 cm → top 1.27 right 1.27 bottom 1.27 left 1.27 cm

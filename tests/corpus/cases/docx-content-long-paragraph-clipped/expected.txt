@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+paragraphs: 1 changed
+
+@@ body @@
+~ ¶1: …7 sets out the obligations of the supplier [-regarding-]{+concerning+} item 7. Clause 8 sets out the obligations of the…

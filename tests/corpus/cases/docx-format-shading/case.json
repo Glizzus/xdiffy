@@ -1,0 +1,8 @@
+{
+  "description": "A word given a shaded background.",
+  "args": [],
+  "expect": [
+    "~ format ¶7 \"Friday\": shading none → D9D9D9"
+  ],
+  "absent": []
+}

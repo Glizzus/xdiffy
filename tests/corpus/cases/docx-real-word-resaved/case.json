@@ -1,0 +1,11 @@
+{
+  "description": "A document saved by Word 2016 (comments, a hyperlink, a picture, styles), and the same file opened and saved again by python-docx.",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@",
+    "tracked"
+  ]
+}

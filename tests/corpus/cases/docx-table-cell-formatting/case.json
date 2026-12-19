@@ -1,0 +1,11 @@
+{
+  "description": "A header cell made bold: a formatting change addressed by cell.",
+  "args": [],
+  "expect": [
+    "formatting: 1 change",
+    "~ format table 1 R1C1: bold off → on"
+  ],
+  "absent": [
+    "table cells"
+  ]
+}

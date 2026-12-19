@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+paragraphs: 1 added
+
+@@ body › 3 Risks @@
++ ¶12: The core team consists of four engineers and one project manager.

@@ -1,0 +1,8 @@
+{
+  "description": "Space before and after a paragraph changed.",
+  "args": [],
+  "expect": [
+    "~ format ¶7: space-before 0pt → 12pt; space-after 8pt → 0pt"
+  ],
+  "absent": []
+}

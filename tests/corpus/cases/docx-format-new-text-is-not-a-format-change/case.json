@@ -1,0 +1,11 @@
+{
+  "description": "Inserted bold text is new text, not reformatted text.",
+  "args": [],
+  "expect": [
+    "paragraphs: 1 changed",
+    "{+final +}"
+  ],
+  "absent": [
+    "format"
+  ]
+}

@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+formatting: 1 change
+
+@@ body › 2 Timeline @@
+~ format ¶7 "Friday": size 11pt → 10.5pt

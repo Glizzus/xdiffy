@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+table cells: 1 changed
+
+@@ body › 3 Risks @@
+~ table 1 R2C2: [-140-]{+150+}

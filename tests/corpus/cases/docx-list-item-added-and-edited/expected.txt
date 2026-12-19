@@ -1,0 +1,7 @@
+--- old.docx
++++ new.docx
+paragraphs: 1 changed, 1 added
+
+@@ body @@
++ ¶4: • Announce the maintenance window.
+~ ¶5: [-Export-]{+Archive+} all customer records.

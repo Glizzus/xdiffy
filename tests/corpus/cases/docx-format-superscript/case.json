@@ -1,0 +1,8 @@
+{
+  "description": "A word raised to superscript.",
+  "args": [],
+  "expect": [
+    "~ format ¶1 \"st\": position baseline → superscript"
+  ],
+  "absent": []
+}

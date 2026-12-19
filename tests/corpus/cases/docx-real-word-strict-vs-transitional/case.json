@@ -1,0 +1,11 @@
+{
+  "description": "A document Word saved as Strict Open XML, against the same file with its namespaces rewritten to the usual transitional ones.",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@",
+    "tracked"
+  ]
+}

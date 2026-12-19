@@ -1,0 +1,9 @@
+{
+  "description": "The original, then the same document with a tracked replacement: shown as the change it will be once accepted.",
+  "args": [],
+  "expect": [
+    "paragraphs: 1 changed · tracked changes pending: 0 → 2 (1 insertion, 1 deletion)",
+    "~ ¶7: The deadline for the first milestone is [-Friday-]{+Monday+} 14 March."
+  ],
+  "absent": []
+}

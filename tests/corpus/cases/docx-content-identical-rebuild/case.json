@@ -1,0 +1,10 @@
+{
+  "description": "The same document generated twice.",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@"
+  ]
+}

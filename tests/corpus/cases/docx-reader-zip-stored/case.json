@@ -1,0 +1,11 @@
+{
+  "description": "The same parts stored in the archive without compression.",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@",
+    "tracked"
+  ]
+}

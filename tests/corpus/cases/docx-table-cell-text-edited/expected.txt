@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+table cells: 1 changed
+
+@@ body @@
+~ table 1 R2C1: Widget, [-standard-]{+large+} size, boxed

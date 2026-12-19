@@ -1,0 +1,13 @@
+{
+  "description": "A reviewer comments on a phrase: the comment is new, the text it is attached to is not changed.",
+  "args": [],
+  "expect": [
+    "paragraphs: 1 added",
+    "@@ comments (added) › Dana Reviewer on \"Friday 14 March\" @@",
+    "+ ¶1: Is this date confirmed?"
+  ],
+  "absent": [
+    "body",
+    "~ ¶"
+  ]
+}

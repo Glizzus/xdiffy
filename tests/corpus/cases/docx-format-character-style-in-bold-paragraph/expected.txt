@@ -1,0 +1,7 @@
+--- old.docx
++++ new.docx
+formatting: 2 changes
+
+@@ body @@
+~ format ¶1: style Normal → Bold Paragraph
+~ format ¶1 "read": bold on → off

@@ -1,0 +1,11 @@
+{
+  "description": "Everything at once: other prefixes, revision ids, localised style ids, uncompressed parts.",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@",
+    "tracked"
+  ]
+}

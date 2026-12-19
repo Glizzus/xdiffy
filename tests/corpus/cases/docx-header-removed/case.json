@@ -1,0 +1,9 @@
+{
+  "description": "The header deleted.",
+  "args": [],
+  "expect": [
+    "@@ header (removed) @@",
+    "- ¶1: Acme Ltd — Migration Plan — draft 2"
+  ],
+  "absent": []
+}

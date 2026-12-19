@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+paragraphs: 1 moved
+
+@@ body @@
+> ¶3 (moved from ¶11): The approved budget is 120,000 euros including contingency.

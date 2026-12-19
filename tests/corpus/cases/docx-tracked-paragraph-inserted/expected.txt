@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+paragraphs: 1 added · tracked changes pending: 0 → 2 (2 insertions)
+
+@@ body › 1 Scope @@
++ ¶5: The core team consists of four engineers and one project manager.

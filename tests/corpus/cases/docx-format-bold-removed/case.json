@@ -1,0 +1,8 @@
+{
+  "description": "Bold taken off a word.",
+  "args": [],
+  "expect": [
+    "~ format ¶7 \"Friday\": bold on → off"
+  ],
+  "absent": []
+}

@@ -1,0 +1,9 @@
+{
+  "description": "A tracked formatting change (bold): the new formatting is what counts.",
+  "args": [],
+  "expect": [
+    "~ format ¶7 \"Friday\": bold off → on",
+    "formatting: 1 change · tracked changes pending: 0 → 1 (1 formatting change)"
+  ],
+  "absent": []
+}

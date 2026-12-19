@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+paragraphs: 1 changed
+
+@@ body @@
+~ ¶1: The service fee is [-9.5-]{+9.75+} percent of the invoice total.

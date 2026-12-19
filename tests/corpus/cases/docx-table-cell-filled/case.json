@@ -1,0 +1,9 @@
+{
+  "description": "An empty cell gets a value.",
+  "args": [],
+  "expect": [
+    "~ table 1 R4C3: {+3.25+}",
+    "table cells: 1 changed"
+  ],
+  "absent": []
+}

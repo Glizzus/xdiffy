@@ -1,0 +1,7 @@
+--- old.docx
++++ new.docx
+paragraphs: 1 moved · formatting: 1 change
+
+@@ body › 3 Risks @@
+> ¶10 (moved from ¶4): The project covers the billing system and the customer portal.
+~ format ¶10: bold off → on

@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+paragraphs: 1 moved
+
+@@ body @@
+> ¶6 (moved from ¶3): • Freeze changes to the billing database.

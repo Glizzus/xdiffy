@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+table cells: 1 changed
+
+@@ body @@
+~ table 1 R3C3: [-20.00-]{+22.00+}

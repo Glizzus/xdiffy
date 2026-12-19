@@ -1,0 +1,11 @@
+{
+  "description": "A comment that marks a point rather than a phrase is titled by its author alone.",
+  "args": [],
+  "expect": [
+    "@@ comments (added) › Dana Reviewer @@",
+    "+ ¶1: Is this date confirmed?"
+  ],
+  "absent": [
+    " on "
+  ]
+}

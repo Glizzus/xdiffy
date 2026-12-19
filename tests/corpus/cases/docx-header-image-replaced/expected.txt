@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+images: 1 changed
+
+@@ header @@
+~ image 1 "Company logo": content png 74 bytes sha256:06f0c5e9c119 → png 74 bytes sha256:e41821d63181

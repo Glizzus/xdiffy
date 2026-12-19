@@ -1,0 +1,11 @@
+{
+  "description": "A text box saved by a current Word (drawing plus VML fallback) and by an old one (VML only): its text is read once either way.",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@",
+    "tracked"
+  ]
+}

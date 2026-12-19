@@ -1,0 +1,11 @@
+{
+  "description": "A two-by-two table from Word; one cell is edited.",
+  "args": [],
+  "expect": [
+    "table cells: 1 changed",
+    "~ table 1 R2C2: Bottom right{+ corner+}"
+  ],
+  "absent": [
+    "¶"
+  ]
+}

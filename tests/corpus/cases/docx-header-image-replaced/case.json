@@ -1,0 +1,10 @@
+{
+  "description": "The logo in the header is replaced.",
+  "args": [],
+  "expect": [
+    "@@ header @@",
+    "~ image 1 \"Company logo\": content png",
+    "images: 1 changed"
+  ],
+  "absent": []
+}

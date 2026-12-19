@@ -1,0 +1,8 @@
+{
+  "description": "A word set in another font and size.",
+  "args": [],
+  "expect": [
+    "~ format ¶7 \"Friday\": font Calibri → Georgia; size 11pt → 14pt"
+  ],
+  "absent": []
+}

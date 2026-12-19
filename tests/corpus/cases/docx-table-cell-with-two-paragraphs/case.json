@@ -1,0 +1,8 @@
+{
+  "description": "A cell holding two paragraphs; the second one edited.",
+  "args": [],
+  "expect": [
+    "~ table 1 R2C1: Widget\\nSold in boxes of [-ten-]{+twelve+}."
+  ],
+  "absent": []
+}

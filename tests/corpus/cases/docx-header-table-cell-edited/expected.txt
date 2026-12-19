@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+table cells: 1 changed
+
+@@ header @@
+~ table 1 R1C3: [-v1-]{+v2+}

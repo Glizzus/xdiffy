@@ -1,0 +1,12 @@
+{
+  "description": "A second person adds a comment on the same phrase.",
+  "args": [],
+  "expect": [
+    "@@ comments › Sam Planner on \"Friday 14 March\" @@",
+    "+ ¶2: Yes, the client signed off on Tuesday.",
+    "paragraphs: 1 added"
+  ],
+  "absent": [
+    "Is this date"
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "description": "Two comments with other ids, stored in the opposite order in the comments part.",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@",
+    "tracked"
+  ]
+}

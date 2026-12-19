@@ -1,0 +1,9 @@
+{
+  "description": "An ordinary hyphen replaced by a non-breaking one.",
+  "args": [],
+  "expect": [
+    "paragraphs: 1 changed",
+    "~ ¶1: A well[---]{+‑+}known problem."
+  ],
+  "absent": []
+}

@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+paragraphs: 1 changed
+
+@@ body @@
+~ ¶4: Server 4 is hosted in the [-Frankfurt-]{+Dublin+} data centre and backed up nightly.

@@ -1,0 +1,12 @@
+{
+  "description": "A table deleted from the document.",
+  "args": [],
+  "expect": [
+    "tables: 1 removed",
+    "- table 1: 4 rows × 3 columns",
+    "    Widget | 2 | 9.50"
+  ],
+  "absent": [
+    "table rows"
+  ]
+}

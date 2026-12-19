@@ -1,0 +1,9 @@
+{
+  "description": "A tracked insertion against the original.",
+  "args": [],
+  "expect": [
+    "tracked changes pending: 0 → 1 (1 insertion)",
+    "billing system{+, the data warehouse+} and the customer portal."
+  ],
+  "absent": []
+}

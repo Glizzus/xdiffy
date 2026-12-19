@@ -1,0 +1,9 @@
+{
+  "description": "One bullet indented a level.",
+  "args": [],
+  "expect": [
+    "formatting: 1 change",
+    "~ format ¶4: list bullet (level 1) → bullet (level 2)"
+  ],
+  "absent": []
+}

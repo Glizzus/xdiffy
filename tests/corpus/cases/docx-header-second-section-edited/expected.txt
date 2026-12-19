@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+paragraphs: 1 changed
+
+@@ header (section 2) @@
+~ ¶1: Part two{+ — appendix+}

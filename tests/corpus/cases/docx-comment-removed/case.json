@@ -1,0 +1,11 @@
+{
+  "description": "A comment deleted (or resolved and removed).",
+  "args": [],
+  "expect": [
+    "@@ comments (removed) › Dana Reviewer on \"Friday 14 March\" @@",
+    "- ¶1: Is this date confirmed?"
+  ],
+  "absent": [
+    "body"
+  ]
+}

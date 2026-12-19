@@ -1,0 +1,14 @@
+{
+  "description": "Seven copies of a table saved by LibreOffice; the same word is replaced in each.",
+  "args": [],
+  "expect": [
+    "table cells: 7 changed",
+    "~ table 1 R2C3: [-Spacing-]{+Padding+}",
+    "~ table 7 R2C3: [-Spacing-]{+Padding+}"
+  ],
+  "absent": [
+    "format",
+    "¶",
+    "row"
+  ]
+}

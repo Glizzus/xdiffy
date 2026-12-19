@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+paragraphs: 1 changed
+
+@@ comments › Unbekannter Autor @@
+~ ¶3: This is the [-second-]{+last+} line

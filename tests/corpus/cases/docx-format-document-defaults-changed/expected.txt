@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+styles: 1 change
+
+@@ styles @@
+~ style (document defaults): font Calibri → Georgia; size 11pt → 12pt

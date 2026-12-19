@@ -1,0 +1,12 @@
+{
+  "description": "A bullet removed.",
+  "args": [],
+  "expect": [
+    "paragraphs: 1 removed",
+    "- ¶4: • Export all customer records."
+  ],
+  "absent": [
+    "~",
+    "+ ¶"
+  ]
+}

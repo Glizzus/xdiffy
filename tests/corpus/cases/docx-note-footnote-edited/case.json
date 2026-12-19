@@ -1,0 +1,12 @@
+{
+  "description": "The text of a footnote edited; the body is untouched.",
+  "args": [],
+  "expect": [
+    "paragraphs: 1 changed",
+    "@@ footnotes @@",
+    "~ ¶1: Subject to approval by the [-board-]{+steering committee+}."
+  ],
+  "absent": [
+    "body"
+  ]
+}

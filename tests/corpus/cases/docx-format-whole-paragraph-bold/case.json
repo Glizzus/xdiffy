@@ -1,0 +1,11 @@
+{
+  "description": "A whole paragraph made bold: reported for the paragraph, without quoting all of it.",
+  "args": [],
+  "expect": [
+    "~ format ¶7: bold off → on",
+    "formatting: 1 change"
+  ],
+  "absent": [
+    "\"The deadline"
+  ]
+}

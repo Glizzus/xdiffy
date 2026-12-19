@@ -1,0 +1,14 @@
+{
+  "description": "The picture file replaced by another of the same size on the page: only the content differs.",
+  "args": [],
+  "expect": [
+    "images: 1 changed",
+    "~ image 1 \"Company logo\": content png 74 bytes sha256:",
+    " → png 74 bytes sha256:"
+  ],
+  "absent": [
+    "size",
+    "alt",
+    "placement"
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "description": "A page break inserted before a section.",
+  "args": [],
+  "expect": [
+    "paragraphs: 1 added",
+    "[page break]"
+  ],
+  "absent": [
+    "~ ¶"
+  ]
+}

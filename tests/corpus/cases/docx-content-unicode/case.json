@@ -1,0 +1,10 @@
+{
+  "description": "Accents, CJK and emoji in changed text.",
+  "args": [],
+  "expect": [
+    "[-東京-]{+大阪+}支社",
+    "Thanks [-🙏-]{+🎉+} for the review",
+    "paragraphs: 2 changed"
+  ],
+  "absent": []
+}

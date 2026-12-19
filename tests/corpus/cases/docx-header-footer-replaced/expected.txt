@@ -1,0 +1,7 @@
+--- old.docx
++++ new.docx
+paragraphs: 1 added, 1 removed
+
+@@ footer @@
+- ¶1: Confidential
++ ¶1: Internal use only

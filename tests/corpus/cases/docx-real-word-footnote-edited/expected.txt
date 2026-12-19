@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+paragraphs: 1 changed
+
+@@ footnotes @@
+~ ¶1: A tachyon walks into a [-bar-]{+café+}.

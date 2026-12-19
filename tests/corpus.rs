@@ -1,4 +1,4 @@
-//! Runs the workbook corpus in tests/corpus (see tests/corpus/README.md).
+//! Runs the workbook and document corpus in tests/corpus (see tests/corpus/README.md).
 //!
 //! For every case: the text diff must contain / not contain the strings the
 //! case declares, must equal the golden `expected.txt`, and a set of
@@ -7,7 +7,9 @@
 use serde_json::Value;
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
+use xdiffy::diff::doc::{DocDiff, DocSummary};
 use xdiffy::diff::{Options, WorkbookDiff, diff};
+use xdiffy::doc_model::Document;
 use xdiffy::model::Workbook;
 use xdiffy::render::{self, RenderOptions, show};
 
@@ -101,6 +103,137 @@ fn invariants(a: &Workbook, b: &Workbook, d: &WorkbookDiff, opt: &Options, probl
     }
 }
 
+fn doc_text(d: &DocDiff) -> String {
+    render::doc::text(d, &RenderOptions::default())
+}
+
+/// The document counterpart of `invariants`.
+fn doc_invariants(a: &Document, b: &Document, d: &DocDiff, opt: &Options, problems: &mut Vec<String>) {
+    for (label, doc) in [("old", a), ("new", b)] {
+        let same = xdiffy::diff::doc::diff(doc, doc, "x", "x", opt);
+        if !same.identical {
+            problems.push(format!("{label} differs from itself:\n{}", doc_text(&same)));
+        }
+        let so = show::ShowOptions { styles: true, layout: true, cached_values: false, sheets: vec![] };
+        let dump = render::doc::show_text(doc, &so);
+        if !doc.stories.is_empty() && !dump.contains("== body ==") {
+            problems.push(format!("`show` of {label} lists no body"));
+        }
+        if serde_json::from_str::<Value>(&render::doc::show_json(doc, &so)).is_err() {
+            problems.push(format!("`show --format json` of {label} is not valid JSON"));
+        }
+    }
+
+    // The reverse diff must mirror the forward one.
+    let rev = xdiffy::diff::doc::diff(b, a, "new.docx", "old.docx", opt);
+    let (s, r) = (&d.summary, &rev.summary);
+    let mirrored = [
+        ("identical", d.identical as usize, rev.identical as usize),
+        ("paragraphs changed", s.paragraphs_changed, r.paragraphs_changed),
+        ("paragraphs added/removed", s.paragraphs_added, r.paragraphs_removed),
+        ("paragraphs removed/added", s.paragraphs_removed, r.paragraphs_added),
+        // When a paragraph and a table trade places, either may be called the one that moved.
+        ("blocks moved", s.paragraphs_moved + s.tables_moved, r.paragraphs_moved + r.tables_moved),
+        ("tables added/removed", s.tables_added, r.tables_removed),
+        ("tables removed/added", s.tables_removed, r.tables_added),
+        ("table cells changed", s.cells_changed, r.cells_changed),
+        ("table rows added/removed", s.rows_added, r.rows_removed),
+        ("table rows removed/added", s.rows_removed, r.rows_added),
+        ("table columns added/removed", s.columns_added, r.columns_removed),
+        ("table columns removed/added", s.columns_removed, r.columns_added),
+        ("images changed", s.images_changed, r.images_changed),
+        ("images added/removed", s.images_added, r.images_removed),
+        ("images removed/added", s.images_removed, r.images_added),
+        ("formatting changes", s.format_changes, r.format_changes),
+        ("style changes", s.style_changes, r.style_changes),
+        ("page setup changes", s.page_changes, r.page_changes),
+        ("tracked changes, old/new", s.tracked_old.total(), r.tracked_new.total()),
+        ("tracked changes, new/old", s.tracked_new.total(), r.tracked_old.total()),
+    ];
+    for (what, fwd, back) in mirrored {
+        if fwd != back {
+            problems.push(format!("reverse diff is not a mirror image: {what}: {fwd} forward vs {back} reversed"));
+        }
+    }
+
+    // The summary agrees with the changes listed, in the model and on the page.
+    let mut counted = DocSummary::of(&d.hunks);
+    (counted.tracked_old, counted.tracked_new) = (a.tracked, b.tracked);
+    if counted != d.summary {
+        problems.push(format!("summary {:?} does not match the listed changes {counted:?}", d.summary));
+    }
+    let listed: usize = d.hunks.iter().map(|h| h.changes.len()).sum();
+    let out = doc_text(d);
+    let lines = out.lines().skip(3).filter(|l| ["+ ", "- ", "~ ", "> "].iter().any(|m| l.starts_with(m))).count();
+    if lines != listed {
+        problems.push(format!("{listed} changes are listed but the text output has {lines} change lines"));
+    }
+    if out.lines().filter(|l| l.starts_with("@@ ")).count() != d.hunks.len() {
+        problems.push("the text output does not have one @@ line per hunk".into());
+    }
+
+    // Every frontend renders.
+    let json: Value = match serde_json::from_str(&render::doc::json(d)) {
+        Ok(v) => v,
+        Err(e) => return problems.push(format!("JSON output does not parse: {e}")),
+    };
+    if json["identical"].as_bool() != Some(d.identical) {
+        problems.push("JSON `identical` disagrees with the diff".into());
+    }
+    if json["hunks"].as_array().map(|h| h.iter().map(|x| x["changes"].as_array().map_or(0, Vec::len)).sum::<usize>()) != Some(listed) {
+        problems.push("JSON output does not list the same changes".into());
+    }
+    let md = render::doc::markdown(d, &RenderOptions { max_changes: 150, ..Default::default() });
+    if !md.starts_with("### ") || md.len() > 65_536 {
+        problems.push("markdown output is malformed or too long for a GitHub comment".into());
+    }
+    if md.matches("<details open>").count() != md.matches("</details>").count() {
+        problems.push("markdown output has unbalanced <details>".into());
+    }
+    let has_changes = out.lines().skip(3).any(|l| !l.trim().is_empty());
+    if d.identical == has_changes {
+        problems.push(format!("`identical` is {} but the text output says otherwise", d.identical));
+    }
+}
+
+/// Diff one document case: the text output, and what is wrong with it besides its content.
+fn doc_case(dir: &Path, name: &str, opt: &Options, problems: &mut Vec<String>, check: bool) -> String {
+    let read = |f: &str| {
+        let bytes = std::fs::read(dir.join(f)).unwrap();
+        let doc = xdiffy::docx::read(&bytes).unwrap_or_else(|e| panic!("{name}/{f}: {e}"));
+        // What a file holds decides how it is read, and reading is repeatable.
+        if !bytes.is_empty() {
+            assert!(xdiffy::ooxml::sniff(&bytes) == Some(xdiffy::ooxml::Format::Docx), "{name}/{f} is not recognised as a document");
+        }
+        assert!(xdiffy::docx::read(&bytes).unwrap() == doc, "{name}/{f} reads differently the second time");
+        doc
+    };
+    let (a, b) = (read("old.docx"), read("new.docx"));
+    let d = xdiffy::diff::doc::diff(&a, &b, "old.docx", "new.docx", opt);
+    if check {
+        doc_invariants(&a, &b, &d, opt, problems);
+    }
+    doc_text(&d)
+}
+
+/// Diff one workbook case.
+fn workbook_case(dir: &Path, name: &str, opt: &Options, problems: &mut Vec<String>, check: bool) -> String {
+    // Read the pair the way the CLI does, and each file on its own: both must give the same workbooks.
+    let bytes = |f: &str| std::fs::read(dir.join(f)).unwrap();
+    let (old_bytes, new_bytes) = (bytes("old.xlsx"), bytes("new.xlsx"));
+    let (a, b) = xdiffy::xlsx::read_pair(&old_bytes, &new_bytes);
+    let (a, b) = (a.unwrap_or_else(|e| panic!("{name}/old.xlsx: {e}")), b.unwrap_or_else(|e| panic!("{name}/new.xlsx: {e}")));
+    for (label, paired, alone) in [("old", &a, &old_bytes), ("new", &b, &new_bytes)] {
+        let alone = xdiffy::xlsx::read(alone).unwrap_or_else(|e| panic!("{name}/{label}.xlsx: {e}"));
+        assert!(format!("{paired:?}") == format!("{alone:?}"), "{name}: {label}.xlsx reads differently as half of a pair");
+    }
+    let d = diff(&a, &b, "old.xlsx", "new.xlsx", opt);
+    if check {
+        invariants(&a, &b, &d, opt, problems);
+    }
+    text(&d)
+}
+
 #[test]
 fn corpus_cases() {
     let bless = std::env::var_os("XDIFFY_BLESS").is_some();
@@ -108,7 +241,11 @@ fn corpus_cases() {
     let mut dirs: Vec<PathBuf> =
         std::fs::read_dir(corpus().join("cases")).unwrap().map(|e| e.unwrap().path()).filter(|p| p.is_dir()).collect();
     dirs.sort();
-    assert!(dirs.len() >= 100, "corpus looks incomplete: {} cases", dirs.len());
+    assert!(dirs.len() >= 350, "corpus looks incomplete: {} cases", dirs.len());
+    for kind in ["old.xlsx", "old.docx"] {
+        let n = dirs.iter().filter(|d| d.join(kind).exists()).count();
+        assert!(n >= 100, "corpus looks incomplete: {n} cases with {kind}");
+    }
 
     let mut report = String::new();
     let mut failed = 0;
@@ -121,17 +258,11 @@ fn corpus_cases() {
         let strings =
             |key: &str| -> Vec<String> { meta[key].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).collect() };
         let opt = options(&strings("args"));
-        // Read the pair the way the CLI does, and each file on its own: both must give the same workbooks.
-        let bytes = |f: &str| std::fs::read(dir.join(f)).unwrap();
-        let (old_bytes, new_bytes) = (bytes("old.xlsx"), bytes("new.xlsx"));
-        let (a, b) = xdiffy::xlsx::read_pair(&old_bytes, &new_bytes);
-        let (a, b) = (a.unwrap_or_else(|e| panic!("{name}/old.xlsx: {e}")), b.unwrap_or_else(|e| panic!("{name}/new.xlsx: {e}")));
-        for (label, paired, alone) in [("old", &a, &old_bytes), ("new", &b, &new_bytes)] {
-            let alone = xdiffy::xlsx::read(alone).unwrap_or_else(|e| panic!("{name}/{label}.xlsx: {e}"));
-            assert!(format!("{paired:?}") == format!("{alone:?}"), "{name}: {label}.xlsx reads differently as half of a pair");
-        }
-        let d = diff(&a, &b, "old.xlsx", "new.xlsx", &opt);
-        let out = text(&d);
+        let run = if dir.join("old.docx").exists() { doc_case } else { workbook_case };
+        // A known bug must still reproduce; once it stops, the marker has to go.
+        let known_bug = meta["known_bug"].as_str();
+        let mut invariant_problems: Vec<String> = Vec::new();
+        let out = run(dir, &name, &opt, &mut invariant_problems, known_bug.is_none());
 
         let mut problems: Vec<String> = Vec::new();
         for s in strings("expect") {
@@ -144,15 +275,14 @@ fn corpus_cases() {
                 problems.push(format!("expected NOT to find: {s}"));
             }
         }
-        // A known bug must still reproduce; once it stops, the marker has to go.
-        if let Some(why) = meta["known_bug"].as_str() {
+        if let Some(why) = known_bug {
             if problems.is_empty() {
                 failed += 1;
-                let _ = writeln!(report, "\n=== {name}: marked known_bug ({why}) but now passes: remove the marker in generate.py");
+                let _ = writeln!(report, "\n=== {name}: marked known_bug ({why}) but now passes: remove the marker in the generator");
             }
             continue;
         }
-        invariants(&a, &b, &d, &opt, &mut problems);
+        problems.extend(invariant_problems);
 
         let golden = dir.join("expected.txt");
         if bless {
@@ -186,9 +316,15 @@ fn invalid_files_fail_cleanly() {
     assert!(cases.len() >= 5);
     for (file, want) in cases {
         let bytes = std::fs::read(dir.join(file)).unwrap();
-        match xdiffy::xlsx::read(&bytes) {
-            Ok(_) => panic!("{file}: expected an error, but it was read as a workbook"),
-            Err(e) => assert!(e.to_string().contains(want.as_str().unwrap()), "{file}: error {e:?} does not mention {want}"),
+        // Each file is given to the reader its name asks for.
+        let error = if file.ends_with(".docx") {
+            xdiffy::docx::read(&bytes).err().map(|e| e.to_string())
+        } else {
+            xdiffy::xlsx::read(&bytes).err().map(|e| e.to_string())
+        };
+        match error {
+            None => panic!("{file}: expected an error, but it was read"),
+            Some(e) => assert!(e.contains(want.as_str().unwrap()), "{file}: error {e:?} does not mention {want}"),
         }
     }
 }

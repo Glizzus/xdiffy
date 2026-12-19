@@ -1,0 +1,10 @@
+{
+  "description": "One item added and its neighbour edited.",
+  "args": [],
+  "expect": [
+    "paragraphs: 1 changed, 1 added",
+    "+ ¶4: • Announce the maintenance window.",
+    "~ ¶5: [-Export-]{+Archive+} all customer records."
+  ],
+  "absent": []
+}

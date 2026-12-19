@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+table rows: -1
+
+@@ body @@
+- table 1 row 3: Gadget | 1 | 20.00

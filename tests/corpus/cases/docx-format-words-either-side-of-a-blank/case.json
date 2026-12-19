@@ -1,0 +1,9 @@
+{
+  "description": "Two bold words with a plain space between them read as one bold phrase.",
+  "args": [],
+  "expect": [
+    "~ format ¶7 \"first milestone\": bold off → on",
+    "formatting: 1 change"
+  ],
+  "absent": []
+}

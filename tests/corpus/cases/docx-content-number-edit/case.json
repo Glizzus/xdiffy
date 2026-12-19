@@ -1,0 +1,8 @@
+{
+  "description": "A number with a thousands separator changes: it is one word, not three.",
+  "args": [],
+  "expect": [
+    "~ ¶11: The approved budget is [-120,000-]{+150,000+} euros including contingency."
+  ],
+  "absent": []
+}

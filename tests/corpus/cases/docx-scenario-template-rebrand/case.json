@@ -1,0 +1,18 @@
+{
+  "description": "A template rebranded: heading and title styles get a new font and colour, the header logo is replaced, the margins widen. Not a word of text changes.",
+  "args": [],
+  "expect": [
+    "images: 1 changed · styles: 2 changes · page setup: 1 change",
+    "@@ document @@",
+    "@@ styles @@",
+    "~ style heading 1: font Calibri Light → Georgia; color 2F5496 → 006644",
+    "~ style Title: font Calibri Light → Georgia; color auto → 006644",
+    "@@ header @@",
+    "~ image 1 \"Company logo\": content png"
+  ],
+  "absent": [
+    "paragraphs",
+    "format ¶",
+    "body"
+  ]
+}

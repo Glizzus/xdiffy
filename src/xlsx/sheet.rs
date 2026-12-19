@@ -2,11 +2,11 @@
 
 use super::rows;
 use super::styles::Dxf;
-use super::xml::{attr, attr_bool, attr_num, attr_q, fnv};
 use super::{Error, SharedStr, unescape_xstr};
 use crate::a1::{Range, parse_cell_bytes};
 use crate::formula;
 use crate::model::{Cell, ColSpan, RowProps, Rule, Sheet, Value};
+use crate::ooxml::xml::{attr, attr_bool, attr_num, attr_q, fnv};
 use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
 use std::borrow::Cow;

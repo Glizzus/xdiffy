@@ -1,0 +1,9 @@
+--- old.docx
++++ new.docx
+paragraphs: 2 removed
+
+@@ body › 1 Scope @@
+- ¶5: Reporting dashboards are out of scope for this phase.
+
+@@ body › 3 Risks @@
+- ¶11: The approved budget is 120,000 euros including contingency.

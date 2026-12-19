@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+paragraphs: 1 added
+
+@@ comments › Sam Planner on "Friday 14 March" @@
++ ¶2: Yes, the client signed off on Tuesday.

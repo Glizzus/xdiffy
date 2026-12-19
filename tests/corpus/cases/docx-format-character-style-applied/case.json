@@ -1,0 +1,11 @@
+{
+  "description": "A word given the Strong character style.",
+  "args": [],
+  "expect": [
+    "~ format ¶7 \"Friday\": bold off → on",
+    "formatting: 1 change"
+  ],
+  "absent": [
+    "styles"
+  ]
+}

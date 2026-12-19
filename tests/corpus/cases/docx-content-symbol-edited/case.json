@@ -1,0 +1,9 @@
+{
+  "description": "A symbol-font character (w:sym) changes.",
+  "args": [],
+  "expect": [
+    "paragraphs: 1 changed",
+    "~ ¶1: Status [symbol Wingdings [-F0FC-]{+F0FB+}]"
+  ],
+  "absent": []
+}

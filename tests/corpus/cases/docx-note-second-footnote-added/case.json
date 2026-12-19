@@ -1,0 +1,12 @@
+{
+  "description": "A second footnote added after the first.",
+  "args": [],
+  "expect": [
+    "@@ footnotes @@",
+    "+ ¶2: Meetings are held on Tuesdays.",
+    "steering committee.{+[footnote]+}"
+  ],
+  "absent": [
+    "~ ¶1: Subject"
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "description": "The new side is empty (a deleted file).",
+  "args": [],
+  "expect": [
+    "@@ body (removed) @@",
+    "- ¶1: Migration Plan",
+    "paragraphs: 11 removed"
+  ],
+  "absent": [
+    "page size"
+  ]
+}

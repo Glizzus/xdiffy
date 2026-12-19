@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+formatting: 1 change
+
+@@ body @@
+~ format ¶1 "the project wiki": link https://wiki.example.com/plan → https://wiki.example.com/plan-v2
