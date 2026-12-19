@@ -92,6 +92,8 @@ pub(super) struct Walker<'c, 'p, 'n> {
     open_comments: Vec<(String, String)>,
     /// Inside a table cell or text box.
     depth: usize,
+    /// Styles of the tables around the current position, innermost last.
+    tables: Vec<Option<String>>,
     /// Reading footnotes, endnotes or comments: references found here do not order anything.
     notes: bool,
     /// The next paragraph opens a note: its leading blank (after the note mark) is dropped.
@@ -109,6 +111,7 @@ impl<'c, 'p, 'n> Walker<'c, 'p, 'n> {
             fields: Vec::new(),
             open_comments: Vec::new(),
             depth: 0,
+            tables: Vec::new(),
             notes,
             note_start: false,
         }
@@ -142,7 +145,7 @@ impl<'c, 'p, 'n> Walker<'c, 'p, 'n> {
     /// Close the story: a paragraph still waiting for a successor stands alone.
     pub fn finish(&mut self) {
         if let Some(b) = self.carry.take() {
-            let ps = self.cx.para_style(None);
+            let ps = self.cx.para_style(None, self.tables.last().and_then(|t| t.as_deref()));
             self.emit_paragraph(b, &ps, &PPr::default());
         }
         for (id, text) in std::mem::take(&mut self.open_comments) {
@@ -181,7 +184,7 @@ impl<'c, 'p, 'n> Walker<'c, 'p, 'n> {
     fn paragraph(&mut self, p: &'n Node) {
         let ppr = p.child("w:pPr");
         let direct = ppr.map(PPr::parse).unwrap_or_default();
-        let ps = self.cx.para_style(direct.style.as_deref());
+        let ps = self.cx.para_style(direct.style.as_deref(), self.tables.last().and_then(|t| t.as_deref()));
         let mut mark_deleted = false;
         if let Some(ppr) = ppr {
             if ppr.child("w:pPrChange").is_some() {
@@ -449,7 +452,10 @@ impl<'c, 'p, 'n> Walker<'c, 'p, 'n> {
 
     fn table(&mut self, tbl: &'n Node) {
         let mut table = Table::default();
+        let style = tbl.child("w:tblPr").and_then(|p| p.val("w:tblStyle")).map(str::to_string);
+        self.tables.push(style.or_else(|| self.cx.default_table()));
         self.rows(tbl, &mut table);
+        self.tables.pop();
         self.blocks.push(Block::Table(table));
     }
 
@@ -485,7 +491,7 @@ impl<'c, 'p, 'n> Walker<'c, 'p, 'n> {
                     self.depth += 1;
                     self.blocks_of(c);
                     if let Some(b) = self.carry.take() {
-                        let ps = self.cx.para_style(None);
+                        let ps = self.cx.para_style(None, self.tables.last().and_then(|t| t.as_deref()));
                         self.emit_paragraph(b, &ps, &PPr::default());
                     }
                     self.depth -= 1;
@@ -503,7 +509,7 @@ impl<'c, 'p, 'n> Walker<'c, 'p, 'n> {
     /// A cell holds paragraphs only: nested tables and pictures become lines of text.
     fn flatten(&mut self, blocks: Vec<Block>) -> Vec<Paragraph> {
         let mut out = Vec::new();
-        let ps = self.cx.para_style(None);
+        let ps = self.cx.para_style(None, self.tables.last().and_then(|t| t.as_deref()));
         let (fmt, _) = self.cx.run_fmt(&ps, None, None);
         let line = |text: String| {
             let spans = if text.is_empty() { vec![] } else { vec![Span { start: 0, end: text.len(), fmt: fmt.clone(), style: None }] };

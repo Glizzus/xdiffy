@@ -1,0 +1,13 @@
+{
+  "description": "A two-section Word document re-saved by LibreOffice 26.2, which gives the second section its own copies of the headers and drops the empty paragraph that held the section break.",
+  "args": [],
+  "expect": [
+    "paragraphs: 1 removed",
+    "- ¶2: (empty paragraph)"
+  ],
+  "absent": [
+    "header",
+    "footer",
+    "format"
+  ]
+}

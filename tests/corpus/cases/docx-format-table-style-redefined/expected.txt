@@ -1,0 +1,7 @@
+--- old.docx
++++ new.docx
+formatting: 2 changes
+
+@@ body @@
+~ format table 1 R1C1: size 10pt → 12pt
+~ format table 1 R1C2: size 10pt → 12pt

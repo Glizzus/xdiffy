@@ -23,6 +23,8 @@ pub(crate) struct Part {
 /// A paragraph style as paragraphs use it: defaults and the whole chain folded in.
 pub(crate) struct ParaStyle {
     id: Option<String>,
+    /// Style of the table the paragraph is in: it sits between the defaults and the paragraph style.
+    table: Option<String>,
     name: String,
     chars: CharFmt,
     para: ParaFmt,
@@ -39,8 +41,8 @@ struct Section {
     page: Vec<(&'static str, String)>,
 }
 
-/// A paragraph style id and a character style id.
-type StylePair = (Option<String>, Option<String>);
+/// A paragraph style id, the style of the table around it, and a character style id.
+type StylePair = (Option<String>, Option<String>, Option<String>);
 /// Resolved formatting, and the name of the character style it came through.
 type RunBase = (Arc<CharFmt>, Option<Arc<str>>);
 
@@ -52,7 +54,7 @@ pub(crate) struct Shared<'p> {
     theme: Theme,
     tracked: Tracked,
     formats: HashSet<Arc<CharFmt>>,
-    para_styles: HashMap<Option<String>, Arc<ParaStyle>>,
+    para_styles: HashMap<(Option<String>, Option<String>), Arc<ParaStyle>>,
     /// (paragraph style, character style) -> formatting before direct properties.
     run_bases: HashMap<StylePair, RunBase>,
     images: HashMap<String, Option<(String, u64)>>,
@@ -80,15 +82,31 @@ impl<'p> Shared<'p> {
         f
     }
 
-    fn para_style(&mut self, id: Option<&str>) -> Arc<ParaStyle> {
+    /// Style of a table that names none.
+    fn default_table(&self) -> Option<String> {
+        self.styles.default_table.clone()
+    }
+
+    /// The paragraph style `id` as it works out inside a table of style `table` (`None` outside tables).
+    fn para_style(&mut self, id: Option<&str>, table: Option<&str>) -> Arc<ParaStyle> {
         // An unknown or missing style means the default paragraph style.
         let id = id.filter(|i| self.styles.is_paragraph(i)).map(str::to_string).or_else(|| self.styles.default_paragraph.clone());
-        if let Some(known) = self.para_styles.get(&id) {
+        // What a table style says about text overrides the defaults and nothing else. Its
+        // conditional parts (first row, banding) are not read.
+        let table = table.map(str::to_string).filter(|t| self.styles.resolve(t).is_some());
+        let key = (id, table);
+        if let Some(known) = self.para_styles.get(&key) {
             return known.clone();
         }
+        let (id, table) = key.clone();
         let (mut chars, mut para) = self.styles.defaults();
+        if let Some(t) = table.as_deref().and_then(|t| self.styles.resolve(t)) {
+            t.rpr.apply(&mut chars, false);
+            t.ppr.apply(&mut para);
+        }
         let mut style = ParaStyle {
             id: id.clone(),
+            table,
             name: String::new(),
             chars: CharFmt::default(),
             para: ParaFmt::default(),
@@ -103,14 +121,14 @@ impl<'p> Shared<'p> {
         }
         (style.chars, style.para) = (chars, para);
         let style = Arc::new(style);
-        self.para_styles.insert(id, style.clone());
+        self.para_styles.insert(key, style.clone());
         style
     }
 
     /// Effective formatting of a run, and the character style it names.
     fn run_fmt(&mut self, ps: &ParaStyle, rpr: Option<&Node>, link: Option<&str>) -> (Arc<CharFmt>, Option<Arc<str>>) {
         let direct = rpr.map(|n| RPr::parse(n, &self.theme)).unwrap_or_default();
-        let key = (ps.id.clone(), direct.style.clone());
+        let key = (ps.id.clone(), ps.table.clone(), direct.style.clone());
         let base = match self.run_bases.get(&key) {
             Some(b) => b.clone(),
             None => {
@@ -197,7 +215,8 @@ impl<'p> Shared<'p> {
     fn style_table(&self) -> std::collections::BTreeMap<String, StyleDef> {
         let mut out = std::collections::BTreeMap::new();
         let (chars, para) = self.styles.defaults();
-        let normal = self.para_styles.get(&self.styles.default_paragraph).map(|s| s.chars.clone()).unwrap_or_else(|| chars.clone());
+        let normal =
+            self.para_styles.get(&(self.styles.default_paragraph.clone(), None)).map(|s| s.chars.clone()).unwrap_or_else(|| chars.clone());
         out.insert(
             DEFAULTS.to_string(),
             StyleDef { name: DEFAULTS.to_string(), paragraph: true, parent: None, chars: Arc::new(chars.clone()), para: para.clone() },
@@ -290,35 +309,61 @@ pub fn read(bytes: &[u8]) -> Result<Document, Error> {
     body.finish();
     doc.stories.push(Story { name: "body".into(), blocks: std::mem::take(&mut body.blocks), sections: std::mem::take(&mut body.sections) });
 
-    // Headers and footers, in section order; a part shared by several sections is read once.
-    let mut seen: HashSet<String> = HashSet::new();
+    // Headers and footers, in section order. A section that names none of its own carries on
+    // with the previous section's, and one that repeats the previous section's word for word
+    // shows nothing new: either way there is one story, not one per section.
+    let mut refs: Vec<(&'static str, String, String)> = Vec::new();
+    let mut read: HashMap<String, Vec<Block>> = HashMap::new();
+    let mut showing: HashMap<(&'static str, String), Vec<Block>> = HashMap::new();
     for (k, section) in cx.sections.clone().into_iter().enumerate() {
         let suffix = if k == 0 { String::new() } else { format!(" (section {})", k + 1) };
         for (key, value) in section.page {
             doc.page.push((format!("{key}{suffix}"), value));
         }
-        for (what, kind, path) in section.refs {
+        for r in section.refs {
+            match refs.iter_mut().find(|known| known.0 == r.0 && known.1 == r.1) {
+                Some(known) => known.2 = r.2,
+                None => refs.push(r),
+            }
+        }
+        for (what, kind, path) in refs.clone() {
             let shown = match kind.as_str() {
                 "first" => section.title_page,
                 "even" => even_pages,
                 _ => true,
             };
-            if !shown || !seen.insert(path.clone()) {
+            if !shown {
                 continue;
             }
-            let Some((part, root)) = cx.part(&path)? else { continue };
-            let mut w = Walker::new(&mut cx, &part, true);
-            w.blocks_of(&root);
-            w.finish();
-            if is_blank(&w.blocks) {
+            let blocks = match read.get(&path) {
+                Some(b) => b.clone(),
+                None => {
+                    let mut blocks = Vec::new();
+                    if let Some((part, root)) = cx.part(&path)? {
+                        let mut w = Walker::new(&mut cx, &part, true);
+                        w.blocks_of(&root);
+                        w.finish();
+                        blocks = std::mem::take(&mut w.blocks);
+                    }
+                    read.insert(path.clone(), blocks.clone());
+                    blocks
+                }
+            };
+            let key = (what, kind.clone());
+            if is_blank(&blocks) {
+                showing.remove(&key);
                 continue;
             }
+            if showing.get(&key) == Some(&blocks) {
+                continue;
+            }
+            showing.insert(key, blocks.clone());
             let name = match kind.as_str() {
                 "first" => format!("first-page {what}{suffix}"),
                 "even" => format!("even-page {what}{suffix}"),
                 _ => format!("{what}{suffix}"),
             };
-            doc.stories.push(Story { name, blocks: std::mem::take(&mut w.blocks), sections: Vec::new() });
+            doc.stories.push(Story { name, blocks, sections: Vec::new() });
         }
     }
     // Headers come before footers, whatever order the sections list them in.

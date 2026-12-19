@@ -81,7 +81,7 @@ paragraphs: 3 changed, 2 added · table cells: 1 changed
 | **Images** | SHA-256 of the file, plus size on the page, alt text and placement (inline or floating, wrap). |
 | **Tracked changes** | Read as if accepted. The summary line says how many are pending on each side. |
 | **Page setup** | Paper size, orientation, margins. |
-| **Ignored on purpose** | How text is cut into runs, revision ids, proofing marks, bookmarks, namespace prefixes, style and numbering ids, part names, cached results of page-number and date fields, settings and metadata. The same document saved by another program diffs as "no differences". |
+| **Ignored on purpose** | How text is cut into runs, revision ids, proofing marks, bookmarks, namespace prefixes, style and numbering ids, part names, cached results of page-number and date fields, settings and metadata. The same document saved by another program diffs as "no differences", as far as that program left it the same: LibreOffice, for one, drops the styles of comments and turns "page break before" into a page break. |
 
 Which of the two a file is, is decided by what its archive holds, not by its
 name.
@@ -226,8 +226,10 @@ Documents:
   how many changes are pending.
 - Images are compared by SHA-256, size, alt text and placement: a re-encoded
   picture that looks the same counts as changed.
-- Table styles are not resolved, and cell merges, borders, shading and column
-  widths are not compared; only the text and formatting inside the cells are.
+- Cell merges, borders, shading and column widths of tables are not compared;
+  only the text and formatting inside the cells are. A table style's font and
+  spacing are applied to that text, its conditional parts (first row, banding)
+  are not.
 - List labels are not computed, so a changed number format or start value is
   not reported.
 - Charts, SmartArt and embedded objects are not inspected; equations are read
@@ -249,7 +251,7 @@ Pull requests are benchmarked against their base branch
 ([`bench.yml`](.github/workflows/bench.yml)): a phase that got more than 20%
 slower is reported as a warning on the pull request, never as a failure.
 
-The bulk of the testing is a corpus of 150 workbook pairs and 246 document
+The bulk of the testing is a corpus of 150 workbook pairs and 258 document
 pairs in [`tests/corpus`](tests/corpus/README.md): each has a stated intent, a
 golden diff, and is checked against a set of invariants. Add a case there
 whenever you find a file xdiffy gets wrong.

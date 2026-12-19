@@ -1,0 +1,11 @@
+{
+  "description": "Word paragraphs and tables, with header and footer, and the same file opened and saved again by LibreOffice 26.2, which rewrites styles, fonts and numbering wholesale.",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@",
+    "tracked"
+  ]
+}

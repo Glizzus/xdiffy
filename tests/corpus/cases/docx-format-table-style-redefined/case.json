@@ -1,0 +1,12 @@
+{
+  "description": "The style of a table gets a larger font: the text in its cells changes with it.",
+  "args": [],
+  "expect": [
+    "~ format table 1 R1C1: size 10pt → 12pt",
+    "~ format table 1 R1C2: size 10pt → 12pt",
+    "formatting: 2 changes"
+  ],
+  "absent": [
+    "¶"
+  ]
+}

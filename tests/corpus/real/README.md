@@ -33,6 +33,12 @@ Derived files, made once and kept as they are:
 
 - `*.resaved.docx`: the file opened and saved again with python-docx 1.2.0,
   without changing anything. The diff against the original must be empty.
+- `*.libreoffice.docx`: the Word file opened and saved again by LibreOffice
+  26.2.7 (`soffice --headless --convert-to docx`). LibreOffice rewrites
+  styles, fonts, numbering and section properties wholesale; the diff must
+  still be empty, except where LibreOffice changed the document itself
+  (`word-header-footer`: it drops the empty paragraph holding the section
+  break).
 - `word-paragraphs-and-tables.edited.docx`: edited with python-docx (a word
   corrected, a paragraph added, a table filled in).
 
@@ -40,7 +46,5 @@ The other `docx-real-*` cases change one part of a file as text and leave the
 rest of the archive alone; `docx_cases.py` does that each time it runs
 (`edited(...)`, `transitional(...)`).
 
-What is not here: the same document saved once by Word and once by
-LibreOffice. The two write different default styles and fonts for what they
-consider the same document, so such a pair would not diff as empty, and none
-could be produced where this corpus was built.
+What is not here: a document that LibreOffice wrote and Word then saved
+again. Word was not available where this corpus was built.

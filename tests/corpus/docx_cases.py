@@ -1361,6 +1361,34 @@ everything = lambda parts: retag(retag(parts, with_rsids), other_prefix)
 case("reader-saved-by-another-application", "Everything at once: other prefixes, revision ids, localised style ids, uncompressed parts.",
      rich(), rich(styles=styles_xml(ids=LOCAL_IDS), post=lambda parts: everything(retag(parts, localise)), stored=True), **SAME)
 
+# Found by re-saving the corpus with LibreOffice.
+GRID_STYLE = [("PlainGrid", "table", "Plain Grid", None, '<w:rFonts w:ascii="Georgia" w:hAnsi="Georgia"/><w:sz w:val="20"/>', '<w:spacing w:after="0" w:line="240" w:lineRule="auto"/>', "")]
+DIRECT_CELL = dict(extra='<w:spacing w:after="0" w:line="240" w:lineRule="auto"/>')
+styled_table = lambda rows, style=True: (
+    f'<w:tbl><w:tblPr>{"<w:tblStyle w:val=" + chr(34) + "PlainGrid" + chr(34) + "/>" if style else ""}<w:tblW w:w="0" w:type="auto"/></w:tblPr>'
+    f'<w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/></w:tblGrid>{"".join(rows)}</w:tbl>')
+case("reader-table-style-vs-direct", "Spacing, font and size of the text in a table set by the table style on one side, written out on every paragraph and run on the other (as LibreOffice saves it).",
+     docx(P(INTRO), styled_table([TR("Warehouse", "Stock"), TR("Rotterdam", "140")]), P(REVIEW), styles=styles_xml(add=GRID_STYLE)),
+     docx(P(INTRO), styled_table([TR(*[TC(P(R(t, font="Georgia", size=10), **DIRECT_CELL)) for t in row]) for row in (("Warehouse", "Stock"), ("Rotterdam", "140"))], style=False),
+          P(REVIEW), styles=styles_xml(add=GRID_STYLE)), **SAME)
+case("format-table-style-redefined", "The style of a table gets a larger font: the text in its cells changes with it.",
+     docx(P(INTRO), styled_table([TR("Warehouse", "Stock")]), styles=styles_xml(add=GRID_STYLE)),
+     docx(P(INTRO), styled_table([TR("Warehouse", "Stock")]),
+          styles=styles_xml(add=[GRID_STYLE[0][:4] + ('<w:rFonts w:ascii="Georgia" w:hAnsi="Georgia"/><w:sz w:val="24"/>',) + GRID_STYLE[0][5:]])),
+     expect=["~ format table 1 R1C1: size 10pt → 12pt", "~ format table 1 R1C2: size 10pt → 12pt", "formatting: 2 changes"], absent=["¶"])
+case("reader-fonts-for-other-scripts", "Fonts named for complex and East Asian scripts only (one of them empty, as LibreOffice writes it) do not change the font of Latin text.",
+     note(DEADLINE, REVIEW),
+     docx(P(R(DEADLINE, extra='<w:rFonts w:eastAsia="Calibri" w:cs=""/>')), P(R(REVIEW, extra='<w:rFonts w:cs="Arial" w:eastAsia="SimSun"/>'))), **SAME)
+TWO_SECTIONS = lambda second_refs, extra=None: docx(
+    P("Part one of the report."), P(SCOPE, extra=sect_pr('<w:headerReference w:type="default" r:id="rIdHa"/>')), P("Part two of the report."), P(OUT),
+    sect_refs=second_refs,
+    extra_story={"rIdHa": ("header1.xml", "hdr", [P("Annual report", style="Header")], {}), **(extra or {})})
+case("reader-section-header-inherited-vs-repeated", "The second section carries on with the first section's header on one side, and has its own identical copy on the other (as LibreOffice saves it).",
+     TWO_SECTIONS(""), TWO_SECTIONS('<w:headerReference w:type="default" r:id="rIdHb"/>', {"rIdHb": ("header2.xml", "hdr", [P("Annual report", style="Header")], {})}), **SAME)
+case("header-second-section-gets-its-own", "The second section, which carried on with the first section's header, gets a header of its own.",
+     TWO_SECTIONS(""), TWO_SECTIONS('<w:headerReference w:type="default" r:id="rIdHb"/>', {"rIdHb": ("header2.xml", "hdr", [P("Annual report — appendix", style="Header")], {})}),
+     expect=["@@ header (section 2) (added) @@", "+ ¶1: Annual report — appendix", "paragraphs: 1 added"], absent=["@@ header @@"])
+
 # --------------------------------------------------------------------------
 # real-: files saved by Microsoft Word and by LibreOffice (see real/README.md)
 
@@ -1433,6 +1461,14 @@ case("real-word-table-cell-edited", "A two-by-two table from Word; one cell is e
 case("real-word-picture-replaced", "A Word document holding one small picture; the picture file is swapped for another.",
      real("word-picture.docx"), edited(real("word-picture.docx"), "word/media/image1.png", binary=BLUE),
      expect=["images: 1 changed", "~ image 1: content png 110 bytes sha256:833ba5e2058b → png 74 bytes sha256:"], absent=["size", "paragraphs"])
+for _name, _what in [("word-table", "A Word table (its text is spaced by the table style)"), ("word-paragraphs-and-tables", "Word paragraphs and tables, with header and footer"),
+                     ("word-footnotes", "A Word document with footnotes"), ("word-list", "A bulleted list from Word"),
+                     ("word-picture", "A Word document holding a picture"), ("word-strict", "A Strict Open XML document from Word")]:
+    case(f"real-{_name}-resaved-by-libreoffice", f"{_what}, and the same file opened and saved again by LibreOffice 26.2, which rewrites styles, fonts and numbering wholesale.",
+         real(_name + ".docx"), real(_name + ".libreoffice.docx"), **SAME)
+case("real-word-header-footer-resaved-by-libreoffice", "A two-section Word document re-saved by LibreOffice 26.2, which gives the second section its own copies of the headers and drops the empty paragraph that held the section break.",
+     real("word-header-footer.docx"), real("word-header-footer.libreoffice.docx"),
+     expect=["paragraphs: 1 removed", "- ¶2: (empty paragraph)"], absent=["header", "footer", "format"])
 case("real-libreoffice-resaved", "Two tables saved by LibreOffice 25.2, and the same file opened and saved again by python-docx.",
      real("libreoffice-25.2-tables.docx"), real("libreoffice-25.2-tables.resaved.docx"), **SAME)
 case("real-libreoffice-lists-resaved", "Bulleted lists saved by LibreOffice 25.2 on a Mac, re-saved by python-docx.",

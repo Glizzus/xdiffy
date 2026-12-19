@@ -1,0 +1,11 @@
+{
+  "description": "A Word document holding a picture, and the same file opened and saved again by LibreOffice 26.2, which rewrites styles, fonts and numbering wholesale.",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@",
+    "tracked"
+  ]
+}

@@ -84,10 +84,14 @@ impl RPr {
             match c.name.as_str() {
                 "w:rStyle" => p.style = c.attr("w:val").map(str::to_string),
                 "w:rFonts" => {
-                    let named = ["w:ascii", "w:hAnsi", "w:cs", "w:eastAsia"].iter().find_map(|a| c.attr(a)).map(str::to_string);
+                    // The font of Latin text. The fonts for complex and East Asian scripts are often
+                    // set on their own (LibreOffice writes `w:cs=""`), and say nothing about it.
+                    let named = ["w:ascii", "w:hAnsi"].iter().find_map(|a| c.attr(a)).filter(|f| !f.is_empty()).map(str::to_string);
                     let themed = || ["w:asciiTheme", "w:hAnsiTheme"].iter().find_map(|a| c.attr(a)).and_then(|t| theme.font(t));
                     // A theme reference wins over a literal name, as in Word.
-                    p.font = c.attr("w:asciiTheme").and_then(|t| theme.font(t)).or(named).or_else(themed);
+                    if let Some(font) = c.attr("w:asciiTheme").and_then(|t| theme.font(t)).or(named).or_else(themed) {
+                        p.font = Some(font);
+                    }
                 }
                 // Half-points, unless a unit says otherwise.
                 "w:sz" => {
@@ -273,6 +277,8 @@ pub struct Styles {
     default_ppr: PPr,
     /// Id of the paragraph style applied when a paragraph names none.
     pub default_paragraph: Option<String>,
+    /// Id of the table style applied when a table names none.
+    pub default_table: Option<String>,
 }
 
 /// Name given to the document defaults where styles are listed.
@@ -294,8 +300,12 @@ impl Styles {
                 "w:style" => {
                     let Some(id) = c.attr("w:styleId") else { continue };
                     let paragraph = c.attr("w:type") == Some("paragraph");
-                    if paragraph && c.attr("w:default").is_some_and(|v| !matches!(v, "0" | "false")) {
+                    let default = c.attr("w:default").is_some_and(|v| !matches!(v, "0" | "false"));
+                    if paragraph && default {
                         s.default_paragraph = Some(id.to_string());
+                    }
+                    if default && c.attr("w:type") == Some("table") {
+                        s.default_table = Some(id.to_string());
                     }
                     s.by_id.insert(
                         id.to_string(),

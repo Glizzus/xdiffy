@@ -1,0 +1,11 @@
+{
+  "description": "The second section carries on with the first section's header on one side, and has its own identical copy on the other (as LibreOffice saves it).",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@",
+    "tracked"
+  ]
+}

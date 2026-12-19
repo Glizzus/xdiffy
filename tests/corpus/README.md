@@ -1,6 +1,6 @@
 # xdiffy test corpus
 
-150 pairs of workbooks and 246 pairs of Word documents, each with a stated
+150 pairs of workbooks and 258 pairs of Word documents, each with a stated
 intent and a golden diff, plus a handful of invalid files. `cargo test --test corpus` runs all of it; no Python
 is needed to run the tests, only to regenerate the fixtures.
 
@@ -40,16 +40,16 @@ formulas, theme colours with tints, cached values, rich-text runs).
 |---|---:|---|
 | `docx-content-` | 32 | Words replaced, added, removed; numbers, punctuation, case, whitespace; paragraphs added, removed, rewritten; breaks, fields, hyperlink text, equations; clipping of long paragraphs; added/deleted files |
 | `docx-structure-` | 21 | Paragraphs moved, swapped, split, merged, duplicated; blocks inserted next to edits; hunks titled by heading and subheading; what is too short to be called a move |
-| `docx-format-` | 40 | Bold, italic, underline, strike, font, size, colour, highlight, shading, caps, super/subscript, links; alignment, indents, spacing; paragraph and character styles applied or redefined; document defaults; page setup; `--no-style`, `--no-layout`, `--content-only` |
+| `docx-format-` | 41 | Bold, italic, underline, strike, font, size, colour, highlight, shading, caps, super/subscript, links; alignment, indents, spacing; paragraph and character styles applied or redefined; document defaults; page setup; `--no-style`, `--no-layout`, `--content-only` |
 | `docx-list-` | 14 | Items added, removed, edited, moved, demoted; bullets to numbers; paragraph to item and back; lists set through a style |
 | `docx-table-` | 28 | Cells edited; rows and columns added and removed, rows reordered; tables added, removed, moved; blank template rows; nested tables; formatting inside cells |
 | `docx-image-` | 16 | Replaced, resized, added, removed; alt text; inline to floating, wrap; linked and legacy VML pictures; images in cells |
-| `docx-header-` | 14 | Headers and footers edited, added, removed; first-page and even-page variants and the switches that show them; per-section headers |
+| `docx-header-` | 15 | Headers and footers edited, added, removed; first-page and even-page variants and the switches that show them; per-section headers |
 | `docx-note-` | 9 | Footnotes and endnotes added, removed, edited, renumbered |
 | `docx-comment-` | 7 | Comments added, removed, edited, replied to; the commented text edited |
 | `docx-tracked-` | 13 | Pending insertions, deletions, moves and formatting changes, against the original and against the accepted result |
-| `docx-reader-` | 32 | Different encodings of the *same* document, all of which must show no differences: run splits, revision ids, proofing marks and bookmarks, namespace prefixes, Strict Open XML, style vs direct formatting, flattened style chains, theme fonts, renumbered ids, renamed parts, alternate content, volatile fields… |
-| `docx-real-` | 17 | Files saved by Microsoft Word and by LibreOffice: re-saved by another library (no differences), and edited |
+| `docx-reader-` | 35 | Different encodings of the *same* document, all of which must show no differences: run splits, revision ids, proofing marks and bookmarks, namespace prefixes, Strict Open XML, style vs direct formatting, flattened style chains, theme fonts, renumbered ids, renamed parts, alternate content, volatile fields, table style vs direct formatting, inherited vs repeated section headers… |
+| `docx-real-` | 24 | Files saved by Microsoft Word and by LibreOffice: re-saved by python-docx and, the Word ones, by LibreOffice (no differences), and edited |
 | `docx-scenario-` | 3 | Realistic revisions: a contract, a restructured report, a rebranded template |
 
 The documents in `docx_cases.py` are **hand-written WordprocessingML**, shaped

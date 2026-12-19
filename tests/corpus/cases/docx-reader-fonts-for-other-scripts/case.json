@@ -1,0 +1,11 @@
+{
+  "description": "Fonts named for complex and East Asian scripts only (one of them empty, as LibreOffice writes it) do not change the font of Latin text.",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@",
+    "tracked"
+  ]
+}

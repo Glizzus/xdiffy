@@ -1,0 +1,11 @@
+{
+  "description": "Spacing, font and size of the text in a table set by the table style on one side, written out on every paragraph and run on the other (as LibreOffice saves it).",
+  "args": [],
+  "expect": [
+    "no differences"
+  ],
+  "absent": [
+    "@@",
+    "tracked"
+  ]
+}

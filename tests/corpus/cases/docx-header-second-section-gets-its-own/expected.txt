@@ -1,0 +1,6 @@
+--- old.docx
++++ new.docx
+paragraphs: 1 added
+
+@@ header (section 2) (added) @@
++ ¶1: Annual report — appendix

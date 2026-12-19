@@ -1,0 +1,12 @@
+{
+  "description": "The second section, which carried on with the first section's header, gets a header of its own.",
+  "args": [],
+  "expect": [
+    "@@ header (section 2) (added) @@",
+    "+ ¶1: Annual report — appendix",
+    "paragraphs: 1 added"
+  ],
+  "absent": [
+    "@@ header @@"
+  ]
+}
