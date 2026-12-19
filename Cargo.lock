@@ -372,11 +372,13 @@ dependencies = [
 name = "xdiffy"
 version = "0.1.0"
 dependencies = [
+ "crc32fast",
  "quick-xml",
  "rust_xlsxwriter",
  "serde",
  "serde_json",
  "zip 2.6.1",
+ "zune-inflate",
 ]
 
 [[package]]
@@ -457,3 +459,9 @@ dependencies = [
  "log",
  "simd-adler32",
 ]
+
+[[package]]
+name = "zune-inflate"
+version = "0.2.55"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "486bacec05a987e052652dcf937e695b83e3920e19c02e01836b2d2dc561eac9"

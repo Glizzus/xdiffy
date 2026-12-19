@@ -130,7 +130,7 @@ Values are literals: `"text"`, `42`, `TRUE`, `#N/A`, `2024-01-31`, `=SUM(A1:A9)`
 
 | Module | Role |
 |---|---|
-| `src/xlsx/` | Streaming OOXML reader (workbook, shared strings, styles + theme, sheets parsed in parallel) |
+| `src/xlsx/` | OOXML reader (workbook, shared strings, styles + theme). Rows go through a direct scanner (`rows.rs`) that hands anything unusual to the general XML parser; large sheets are read in parallel, and the two files of a pair share the parts they have in common |
 | `src/model.rs` | What a person sees: cells, resolved styles, layout |
 | `src/align.rs` | Myers diff + similarity pairing for row/column alignment |
 | `src/formula.rs` | Reference scanner: shared-formula expansion, shift-aware formula comparison |
@@ -159,6 +159,8 @@ engine and bring their own frontend.
 cargo test            # unit tests, end-to-end tests, CLI tests and the workbook corpus
 cargo clippy --all-targets
 cargo fmt
+cargo run --release --example bench            # time read / diff / render over the corpus
+cargo run --release --example bench 5 a.xlsx b.xlsx   # ... or over one pair of your own
 ```
 
 The bulk of the testing is a corpus of 150 workbook pairs in

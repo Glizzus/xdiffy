@@ -1,6 +1,9 @@
 //! Sequence alignment used to line up rows (and columns) of two sheets, so an
 //! inserted row shows up as one insertion rather than a cascade of changes.
 
+use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
+
 /// Result: for each side, the index of its partner on the other side.
 #[derive(Debug, Default, Clone)]
 pub struct Alignment {
@@ -25,31 +28,86 @@ const MAX_D: usize = 2000;
 const MAX_DP_CELLS: usize = 250_000;
 
 /// Myers O(ND) diff over hash sequences. `None` if the edit distance exceeds the cap.
+///
+/// Items that occur on one side only can never be matched, and every one of
+/// them costs exactly one edit. They are dropped before the search (which is
+/// quadratic in the edit distance) and the cap is lowered by their number.
 fn myers(a: &[u64], b: &[u64]) -> Option<Vec<(usize, usize)>> {
-    let (n, m) = (a.len() as isize, b.len() as isize);
-    if n == 0 || m == 0 {
+    if a.is_empty() || b.is_empty() {
         return Some(Vec::new());
     }
-    let max = ((n + m) as usize).min(MAX_D) as isize;
+    if a.len() + b.len() < 32 {
+        return myers_capped(a, b, MAX_D);
+    }
+    let mut seen: HashMap<u64, u8, BuildHasherDefault<Passthrough>> =
+        HashMap::with_capacity_and_hasher(a.len() + b.len(), Default::default());
+    for &x in a {
+        seen.insert(x, 1);
+    }
+    for &y in b {
+        if let Some(s) = seen.get_mut(&y) {
+            *s = 3;
+        }
+    }
+    let keep = |side: &[u64]| -> (Vec<u64>, Vec<u32>) {
+        side.iter().enumerate().filter(|&(_, x)| seen.get(x) == Some(&3)).map(|(i, &x)| (x, i as u32)).unzip()
+    };
+    let ((fa, ia), (fb, ib)) = (keep(a), keep(b));
+    let dropped = a.len() - fa.len() + b.len() - fb.len();
+    if dropped == 0 {
+        return myers_capped(a, b, MAX_D);
+    }
+    let cap = MAX_D.checked_sub(dropped)?;
+    if fa.is_empty() {
+        return Some(Vec::new());
+    }
+    let pairs = myers_capped(&fa, &fb, cap)?;
+    Some(pairs.into_iter().map(|(i, j)| (ia[i] as usize, ib[j] as usize)).collect())
+}
+
+/// The hashes being aligned are already well mixed; hashing them again is wasted work.
+#[derive(Default)]
+struct Passthrough(u64);
+
+impl Hasher for Passthrough {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.0 = (self.0 << 8) | b as u64;
+        }
+    }
+    fn write_u64(&mut self, x: u64) {
+        // Row hashes come from a multiplicative mix whose low bits are weak; fold the high half in.
+        self.0 = (x ^ (x >> 32)).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    }
+}
+
+/// Both sides non-empty. `None` if more than `cap` edits are needed.
+fn myers_capped(a: &[u64], b: &[u64], cap: usize) -> Option<Vec<(usize, usize)>> {
+    let (n, m) = (a.len() as isize, b.len() as isize);
+    let max = ((n + m) as usize).min(cap) as isize;
     let off = max + 1;
-    let mut v = vec![0isize; (2 * max + 3) as usize];
-    let mut trace: Vec<Vec<i32>> = Vec::new();
+    let mut v = vec![0i32; (2 * max + 3) as usize];
+    // Snapshot of `v[-d..=d]` before round d, all rounds back to back: round d starts at d*d.
+    let mut trace: Vec<i32> = Vec::new();
     let mut found = None;
     'outer: for d in 0..=max {
-        trace.push(v[(off - d) as usize..=(off + d) as usize].iter().map(|&x| x as i32).collect());
+        trace.extend_from_slice(&v[(off - d) as usize..=(off + d) as usize]);
         let mut k = -d;
         while k <= d {
             let mut x = if k == -d || (k != d && v[(off + k - 1) as usize] < v[(off + k + 1) as usize]) {
                 v[(off + k + 1) as usize]
             } else {
                 v[(off + k - 1) as usize] + 1
-            };
+            } as isize;
             let mut y = x - k;
             while x < n && y < m && a[x as usize] == b[y as usize] {
                 x += 1;
                 y += 1;
             }
-            v[(off + k) as usize] = x;
+            v[(off + k) as usize] = x as i32;
             if x >= n && y >= m {
                 found = Some(d);
                 break 'outer;
@@ -61,7 +119,7 @@ fn myers(a: &[u64], b: &[u64]) -> Option<Vec<(usize, usize)>> {
     let mut pairs = Vec::new();
     let (mut x, mut y) = (n, m);
     for d in (1..=d_final).rev() {
-        let snap = &trace[d as usize];
+        let snap = &trace[(d * d) as usize..];
         let get = |k: isize| snap[(k + d) as usize] as isize;
         let k = x - y;
         let prev_k = if k == -d || (k != d && get(k - 1) < get(k + 1)) { k + 1 } else { k - 1 };
@@ -260,6 +318,99 @@ mod tests {
         assert_eq!(al.b_to_a[0], None);
         assert_eq!(al.a_to_b[0], Some(1));
         assert_eq!(al.a_to_b[699], Some(700));
+    }
+
+    /// The plain search the filtered `myers` must agree with, pair for pair.
+    fn myers_reference(a: &[u64], b: &[u64]) -> Option<Vec<(usize, usize)>> {
+        let (n, m) = (a.len() as isize, b.len() as isize);
+        if n == 0 || m == 0 {
+            return Some(Vec::new());
+        }
+        let max = ((n + m) as usize).min(MAX_D) as isize;
+        let off = max + 1;
+        let mut v = vec![0isize; (2 * max + 3) as usize];
+        let mut trace: Vec<Vec<i32>> = Vec::new();
+        let mut found = None;
+        'outer: for d in 0..=max {
+            trace.push(v[(off - d) as usize..=(off + d) as usize].iter().map(|&x| x as i32).collect());
+            let mut k = -d;
+            while k <= d {
+                let mut x = if k == -d || (k != d && v[(off + k - 1) as usize] < v[(off + k + 1) as usize]) {
+                    v[(off + k + 1) as usize]
+                } else {
+                    v[(off + k - 1) as usize] + 1
+                };
+                let mut y = x - k;
+                while x < n && y < m && a[x as usize] == b[y as usize] {
+                    x += 1;
+                    y += 1;
+                }
+                v[(off + k) as usize] = x;
+                if x >= n && y >= m {
+                    found = Some(d);
+                    break 'outer;
+                }
+                k += 2;
+            }
+        }
+        let d_final = found?;
+        let mut pairs = Vec::new();
+        let (mut x, mut y) = (n, m);
+        for d in (1..=d_final).rev() {
+            let snap = &trace[d as usize];
+            let get = |k: isize| snap[(k + d) as usize] as isize;
+            let k = x - y;
+            let prev_k = if k == -d || (k != d && get(k - 1) < get(k + 1)) { k + 1 } else { k - 1 };
+            let prev_x = get(prev_k);
+            let prev_y = prev_x - prev_k;
+            while x > prev_x && y > prev_y {
+                pairs.push(((x - 1) as usize, (y - 1) as usize));
+                x -= 1;
+                y -= 1;
+            }
+            x = prev_x;
+            y = prev_y;
+        }
+        while x > 0 && y > 0 {
+            pairs.push(((x - 1) as usize, (y - 1) as usize));
+            x -= 1;
+            y -= 1;
+        }
+        pairs.reverse();
+        Some(pairs)
+    }
+
+    #[test]
+    fn filtered_search_matches_plain_search() {
+        let mut state = 0x2545_F491_4F6C_DD1Du64;
+        let mut next = move |bound: u64| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state % bound
+        };
+        for round in 0..40_000 {
+            // Small alphabets force ties; values >= 1000 are unique to their side.
+            let alphabet = 1 + next(12);
+            let noise = next(100);
+            let mut side = |salt: u64| -> Vec<u64> {
+                let len = next(if round % 50 == 0 { 400 } else { 70 });
+                (0..len).map(|i| if next(100) < noise { 1000 + salt + i * 2 } else { next(alphabet) }).collect()
+            };
+            let (a, b) = (side(0), side(1));
+            assert_eq!(myers(&a, &b), myers_reference(&a, &b), "a={a:?} b={b:?}");
+        }
+        // The cap counts dropped items too.
+        let a: Vec<u64> = (0..1500).map(|i| if i % 3 == 0 { 7 } else { 10_000 + i }).collect();
+        let b: Vec<u64> = (0..1500).map(|i| if i % 3 == 0 { 7 } else { 20_000 + i }).collect();
+        assert_eq!(myers(&a, &b), myers_reference(&a, &b));
+        assert_eq!(myers(&a[..900], &b[..1100]), myers_reference(&a[..900], &b[..1100]));
+        assert_eq!(myers(&a[..901], &b[..1100]), myers_reference(&a[..901], &b[..1100]));
+        assert!(myers(&a, &b).is_some_and(|p| p.len() == 500));
+        // Ten fewer matches: 2020 edits, over the cap of 2000.
+        let c: Vec<u64> = a.iter().enumerate().map(|(i, &x)| if i < 30 { 30_000 + i as u64 } else { x }).collect();
+        assert_eq!(myers_reference(&c, &b), None);
+        assert_eq!(myers(&c, &b), None);
     }
 
     #[test]

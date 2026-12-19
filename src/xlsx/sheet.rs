@@ -1,5 +1,6 @@
 //! Worksheet XML parser.
 
+use super::rows;
 use super::styles::Dxf;
 use super::xml::{attr, attr_bool, attr_num, attr_q, fnv};
 use super::{Error, SharedStr, unescape_xstr};
@@ -8,11 +9,12 @@ use crate::formula;
 use crate::model::{Cell, ColSpan, RowProps, Rule, Sheet, Value};
 use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::Arc;
 
 #[derive(Clone, Copy, PartialEq)]
-enum CellType {
+pub(super) enum CellType {
     Number,
     Shared,
     Str,
@@ -32,13 +34,106 @@ enum Capture {
     DvFormula2,
 }
 
-struct Pending {
-    row: u32,
-    col: u32,
-    ty: CellType,
-    style: u32,
-    has_f: bool,
-    shared_si: Option<u32>,
+pub(super) struct Pending {
+    pub row: u32,
+    pub col: u32,
+    pub ty: CellType,
+    pub style: u32,
+    pub has_f: bool,
+    pub shared_si: Option<u32>,
+}
+
+impl Pending {
+    /// A cell at the next free position; `attr` then applies its attributes.
+    pub fn new(row: u32, col: u32) -> Self {
+        Pending { row, col, ty: CellType::Number, style: 0, has_f: false, shared_si: None }
+    }
+
+    /// Apply one attribute of a `<c>` element (qualified name, raw value).
+    #[inline]
+    pub fn attr(&mut self, key: &[u8], value: &[u8]) {
+        match key {
+            b"r" => {
+                if let Some((r, c)) = parse_cell_bytes(value) {
+                    self.row = r;
+                    self.col = c;
+                }
+            }
+            b"t" => {
+                self.ty = match value {
+                    b"s" => CellType::Shared,
+                    b"str" | b"d" => CellType::Str,
+                    b"inlineStr" => CellType::Inline,
+                    b"b" => CellType::Bool,
+                    b"e" => CellType::Error,
+                    _ => CellType::Number,
+                }
+            }
+            b"s" => self.style = parse_u32(value),
+            _ => {}
+        }
+    }
+}
+
+/// Shared formulas seen so far: si -> (master row, master col, text).
+pub(super) type SharedFormulas = HashMap<u32, (u32, u32, String)>;
+
+/// A cell's value from the text of its `<v>` / `<is>` children, plus the
+/// rich-text hash (`inline_rich`: the hashed run properties of an inline string).
+#[inline]
+pub(super) fn cell_value(ty: CellType, v: &str, is: &str, inline_rich: Option<&[u8]>, sst: &[SharedStr]) -> (Value, u32) {
+    let mut rich = 0u32;
+    let value = match ty {
+        CellType::Shared => match v.trim().parse::<usize>().ok().and_then(|i| sst.get(i)) {
+            Some((s, r)) if !s.is_empty() => {
+                rich = *r;
+                Value::Text(s.clone())
+            }
+            _ => Value::Empty,
+        },
+        CellType::Str => {
+            if v.is_empty() {
+                Value::Empty
+            } else {
+                Value::Text(Arc::from(unescape_xstr(v).as_ref()))
+            }
+        }
+        CellType::Inline => {
+            if let Some(bytes) = inline_rich {
+                rich = (fnv(bytes) as u32).max(1);
+            }
+            if is.is_empty() { Value::Empty } else { Value::Text(Arc::from(unescape_xstr(is).as_ref())) }
+        }
+        CellType::Bool => Value::Bool(v.trim() == "1"),
+        CellType::Error => Value::Error(Arc::from(v)),
+        CellType::Number => {
+            let t = v.trim();
+            if t.is_empty() {
+                Value::Empty
+            } else {
+                match t.parse::<f64>() {
+                    Ok(n) => Value::Number(n),
+                    Err(_) => Value::Text(Arc::from(t)),
+                }
+            }
+        }
+    };
+    (value, rich)
+}
+
+/// Row number and properties from a `<row>` element's attributes (looked up by local name).
+#[inline]
+pub(super) fn row_props<'a>(attr: impl Fn(&[u8]) -> Option<Cow<'a, str>>, prev_row: u32) -> (u32, Option<RowProps>) {
+    let num = |name: &[u8]| attr(name);
+    let flag = |name: &[u8]| attr(name).is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
+    let row = num(b"r")
+        .and_then(|v| v.trim().parse::<u32>().ok())
+        .filter(|r| (1..=crate::a1::MAX_ROW).contains(r))
+        .unwrap_or(prev_row.saturating_add(1))
+        .min(crate::a1::MAX_ROW);
+    let hidden = flag(b"hidden");
+    let height = if flag(b"customHeight") { num(b"ht").and_then(|v| v.trim().parse::<f64>().ok()) } else { None };
+    (row, (hidden || height.is_some()).then_some(RowProps { height, hidden }))
 }
 
 fn parse_u32(b: &[u8]) -> u32 {
@@ -51,7 +146,62 @@ fn parse_u32(b: &[u8]) -> u32 {
     n
 }
 
-pub fn parse(xml: &[u8], sst: &[SharedStr], dxfs: &[Dxf], links: &[(String, String)], sheet: &mut Sheet) -> Result<(), Error> {
+/// Parse a worksheet part into `sheet`.
+///
+/// Nearly all of a sheet is its `<sheetData>`: rows of plain cells. When that
+/// block has the shape every mainstream writer produces, `rows::scan` reads
+/// it directly (several chunks at once if it is large) and only the rest of
+/// the document goes through the general XML parser. Anything out of the
+/// ordinary anywhere, and the general parser reads the whole part instead.
+/// `sheet` must be new: only its name and state survive. `threads` is how
+/// many threads this sheet may keep busy.
+pub fn parse(
+    xml: &[u8],
+    sst: &[SharedStr],
+    dxfs: &[Dxf],
+    links: &[(String, String)],
+    sheet: &mut Sheet,
+    threads: usize,
+) -> Result<(), Error> {
+    parse_chunked(xml, sst, dxfs, links, sheet, rows::CHUNK_BYTES, threads)
+}
+
+pub(super) fn parse_chunked(
+    xml: &[u8],
+    sst: &[SharedStr],
+    dxfs: &[Dxf],
+    links: &[(String, String)],
+    sheet: &mut Sheet,
+    chunk_bytes: usize,
+    max_chunks: usize,
+) -> Result<(), Error> {
+    let Some(found) = rows::scan(xml, sst, chunk_bytes, max_chunks) else {
+        return parse_general(xml, sst, dxfs, links, sheet);
+    };
+    // The document with its rows cut out is still a complete worksheet.
+    let mut rest = Vec::with_capacity(found.start + xml.len() - found.end);
+    rest.extend_from_slice(&xml[..found.start]);
+    rest.extend_from_slice(&xml[found.end..]);
+    let blank =
+        |sheet: &mut Sheet| Sheet { name: std::mem::take(&mut sheet.name), state: std::mem::take(&mut sheet.state), ..Default::default() };
+    *sheet = blank(sheet);
+    // Cells or row properties outside <sheetData> would interleave with the scanned ones.
+    if parse_general(&rest, sst, dxfs, links, sheet).is_ok() && sheet.cells.is_empty() && sheet.rows.is_empty() {
+        sheet.cells = found.cells;
+        sheet.rows = found.rows;
+        return Ok(());
+    }
+    *sheet = blank(sheet);
+    parse_general(xml, sst, dxfs, links, sheet)
+}
+
+pub(super) fn parse_general(
+    xml: &[u8],
+    sst: &[SharedStr],
+    dxfs: &[Dxf],
+    links: &[(String, String)],
+    sheet: &mut Sheet,
+) -> Result<(), Error> {
     let mut reader = Reader::from_reader(xml);
     let mut cells: Vec<Cell> = Vec::new();
     let mut sorted = true;
@@ -71,7 +221,7 @@ pub fn parse(xml: &[u8], sst: &[SharedStr], dxfs: &[Dxf], links: &[(String, Stri
     let mut depth = 0i32;
     let mut in_cf_rule = false;
     let mut cf_extra = String::new();
-    let mut shared: HashMap<u32, (u32, u32, String)> = HashMap::new();
+    let mut shared = SharedFormulas::new();
 
     // conditional formatting / validation builders
     let mut cf_sqref = String::new();
@@ -85,42 +235,7 @@ pub fn parse(xml: &[u8], sst: &[SharedStr], dxfs: &[Dxf], links: &[(String, Stri
     macro_rules! finish_cell {
         () => {
             if let Some(p) = pending.take() {
-                let mut rich = 0u32;
-                let value = match p.ty {
-                    CellType::Shared => match v.trim().parse::<usize>().ok().and_then(|i| sst.get(i)) {
-                        Some((s, r)) if !s.is_empty() => {
-                            rich = *r;
-                            Value::Text(s.clone())
-                        }
-                        _ => Value::Empty,
-                    },
-                    CellType::Str => {
-                        if v.is_empty() {
-                            Value::Empty
-                        } else {
-                            Value::Text(Arc::from(unescape_xstr(&v).as_str()))
-                        }
-                    }
-                    CellType::Inline => {
-                        if inline_rich {
-                            rich = (fnv(&rich_bytes) as u32).max(1);
-                        }
-                        if is.is_empty() { Value::Empty } else { Value::Text(Arc::from(unescape_xstr(&is).as_str())) }
-                    }
-                    CellType::Bool => Value::Bool(v.trim() == "1"),
-                    CellType::Error => Value::Error(Arc::from(v.as_str())),
-                    CellType::Number => {
-                        let t = v.trim();
-                        if t.is_empty() {
-                            Value::Empty
-                        } else {
-                            match t.parse::<f64>() {
-                                Ok(n) => Value::Number(n),
-                                Err(_) => Value::Text(Arc::from(t)),
-                            }
-                        }
-                    }
-                };
+                let (value, rich) = cell_value(p.ty, &v, &is, inline_rich.then_some(&rich_bytes[..]), sst);
                 let formula: Option<Box<str>> = if p.has_f {
                     if let Some(si) = p.shared_si {
                         if f.is_empty() {
@@ -157,33 +272,12 @@ pub fn parse(xml: &[u8], sst: &[SharedStr], dxfs: &[Dxf], links: &[(String, Stri
     }
 
     let start_cell = |e: &BytesStart, cur_row: u32, next_col: &mut u32| -> Pending {
-        let (mut row, mut col) = (cur_row, *next_col);
-        let mut ty = CellType::Number;
-        let mut style = 0u32;
+        let mut p = Pending::new(cur_row, *next_col);
         for a in e.attributes().with_checks(false).flatten() {
-            match a.key.as_ref() {
-                b"r" => {
-                    if let Some((r, c)) = parse_cell_bytes(&a.value) {
-                        row = r;
-                        col = c;
-                    }
-                }
-                b"t" => {
-                    ty = match a.value.as_ref() {
-                        b"s" => CellType::Shared,
-                        b"str" | b"d" => CellType::Str,
-                        b"inlineStr" => CellType::Inline,
-                        b"b" => CellType::Bool,
-                        b"e" => CellType::Error,
-                        _ => CellType::Number,
-                    }
-                }
-                b"s" => style = parse_u32(&a.value),
-                _ => {}
-            }
+            p.attr(a.key.as_ref(), &a.value);
         }
-        *next_col = col + 1;
-        Pending { row, col, ty, style, has_f: false, shared_si: None }
+        *next_col = p.col + 1;
+        p
     };
 
     loop {
@@ -355,15 +449,11 @@ pub fn parse(xml: &[u8], sst: &[SharedStr], dxfs: &[Dxf], links: &[(String, Stri
 }
 
 fn row_start(e: &BytesStart, sheet: &mut Sheet, cur_row: &mut u32, next_col: &mut u32) {
-    *cur_row = attr_num::<u32>(e, b"r")
-        .filter(|r| (1..=crate::a1::MAX_ROW).contains(r))
-        .unwrap_or(cur_row.saturating_add(1))
-        .min(crate::a1::MAX_ROW);
+    let (row, props) = row_props(|name| attr(e, name).map(Cow::Owned), *cur_row);
+    *cur_row = row;
     *next_col = 1;
-    let hidden = attr_bool(e, b"hidden").unwrap_or(false);
-    let height = if attr_bool(e, b"customHeight").unwrap_or(false) { attr_num::<f64>(e, b"ht") } else { None };
-    if hidden || height.is_some() {
-        sheet.rows.insert(*cur_row, RowProps { height, hidden });
+    if let Some(props) = props {
+        sheet.rows.insert(row, props);
     }
 }
 
@@ -509,7 +599,7 @@ mod tests {
 </x:worksheet>"#;
         let sst: Vec<SharedStr> = vec![(Arc::from("zero"), 0), (Arc::from("one"), 0)];
         let mut sheet = Sheet::default();
-        parse(xml, &sst, &[], &[], &mut sheet).unwrap();
+        parse(xml, &sst, &[], &[], &mut sheet, 1).unwrap();
         let get = |r: u32, c: u32| sheet.cells.iter().find(|x| (x.row, x.col) == (r, c)).unwrap();
         assert_eq!(get(1, 1).value, Value::Text(Arc::from("a & b")));
         assert_eq!(get(1, 2).value, Value::Text(Arc::from("one")));

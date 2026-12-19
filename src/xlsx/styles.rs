@@ -81,6 +81,7 @@ pub fn is_date_format(code: &str) -> bool {
     false
 }
 
+#[derive(Clone, PartialEq)]
 pub struct Theme {
     colors: Vec<String>,
 }
@@ -93,6 +94,13 @@ impl Default for Theme {
 
 impl Theme {
     pub fn parse(xml: &[u8]) -> Theme {
+        Self::parse_prefix(xml).0
+    }
+
+    /// Parse the colour scheme from the start of a theme part. The flag tells
+    /// whether the scheme's end was reached: if so, nothing after `xml` matters.
+    pub fn parse_prefix(xml: &[u8]) -> (Theme, bool) {
+        let mut complete = false;
         let mut named: HashMap<String, String> = HashMap::new();
         let mut reader = Reader::from_reader(xml);
         let mut in_scheme = false;
@@ -120,7 +128,10 @@ impl Theme {
                         }
                     }
                 }
-                Ok(Event::End(e)) if e.local_name().as_ref() == b"clrScheme" => break,
+                Ok(Event::End(e)) if e.local_name().as_ref() == b"clrScheme" => {
+                    complete = true;
+                    break;
+                }
                 Ok(Event::Eof) | Err(_) => break,
                 _ => {}
             }
@@ -128,7 +139,7 @@ impl Theme {
         let order = ["lt1", "dk1", "lt2", "dk2", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6", "hlink", "folHlink"];
         let colors =
             order.iter().enumerate().map(|(i, k)| named.get(*k).cloned().unwrap_or_else(|| DEFAULT_THEME[i].to_string())).collect();
-        Theme { colors }
+        (Theme { colors }, complete)
     }
 }
 
@@ -283,7 +294,7 @@ impl Dxf {
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct StyleSheet {
     pub styles: Vec<Style>,
     pub dxfs: Vec<Dxf>,

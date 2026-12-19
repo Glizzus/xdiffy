@@ -7,10 +7,12 @@ repository = "https://github.com/Glizzus/xdiffy"
 license = "MIT"
 
 [dependencies]
+crc32fast = "1"
 quick-xml = "0.37"
 serde = { version = "1.0.230", features = ["derive", "rc"] }
 serde_json = "1.0.157"
 zip = { version = "2", default-features = false, features = ["deflate"] }
+zune-inflate = { version = "0.2", default-features = false }
 
 [dev-dependencies]
 rust_xlsxwriter = "0.106.0"

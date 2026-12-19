@@ -215,6 +215,9 @@ fn mix(h: u64, x: u64) -> u64 {
     (h.rotate_left(5) ^ x).wrapping_mul(0x9E37_79B9_7F4A_7C15)
 }
 
+/// From this many cells up, a sheet's content hashes are computed on several threads.
+const PARALLEL_HASH_CELLS: usize = 100_000;
+
 /// A sheet prepared for alignment.
 struct View<'a> {
     sheet: &'a Sheet,
@@ -233,7 +236,24 @@ struct View<'a> {
 
 impl<'a> View<'a> {
     fn new(sheet: &'a Sheet) -> Self {
-        let hashes: Vec<u64> = sheet.cells.iter().map(content_hash).collect();
+        // Hashing is most of the work here, and every cell is on its own.
+        let hashes: Vec<u64> = if sheet.cells.len() < PARALLEL_HASH_CELLS {
+            sheet.cells.iter().map(content_hash).collect()
+        } else {
+            let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(8);
+            let per = sheet.cells.len().div_ceil(threads);
+            let mut hashes = vec![0u64; sheet.cells.len()];
+            std::thread::scope(|scope| {
+                for (cells, out) in sheet.cells.chunks(per).zip(hashes.chunks_mut(per)) {
+                    scope.spawn(move || {
+                        for (c, h) in cells.iter().zip(out) {
+                            *h = content_hash(c);
+                        }
+                    });
+                }
+            });
+            hashes
+        };
         let (mut nrows, mut ncols) = (0usize, 0usize);
         for (c, &h) in sheet.cells.iter().zip(&hashes) {
             if h != 0 {
@@ -526,8 +546,13 @@ fn whole_sheet(s: &Sheet, wb: &Workbook, status: SheetStatus, opt: &Options) -> 
 /// One distinct set of property changes and the cells it applies to.
 type StyleGroup = (Vec<PropChange>, Vec<(u32, u32)>);
 
+/// Old style, new style, old rich-text hash, new rich-text hash.
+type StylePair = (u32, u32, u32, u32);
+
 struct StyleGroups {
-    cache: HashMap<(u32, u32, u32, u32), Option<usize>>,
+    /// The previous lookup: neighbouring cells mostly repeat it.
+    last: Option<(StylePair, Option<usize>)>,
+    cache: HashMap<StylePair, Option<usize>>,
     index: HashMap<Vec<PropChange>, usize>,
     groups: Vec<StyleGroup>,
 }
@@ -535,8 +560,8 @@ struct StyleGroups {
 impl StyleGroups {
     fn record(&mut self, wa: &Workbook, wb: &Workbook, sa: u32, sb: u32, rich: (u32, u32), at: (u32, u32)) {
         let key = (sa, sb, rich.0, rich.1);
-        let slot = match self.cache.get(&key) {
-            Some(s) => *s,
+        let slot = match self.last.filter(|(k, _)| *k == key).map(|(_, s)| s).or_else(|| self.cache.get(&key).copied()) {
+            Some(s) => s,
             None => {
                 let mut props: Vec<PropChange> = wa
                     .style(sa)
@@ -565,6 +590,7 @@ impl StyleGroups {
                 slot
             }
         };
+        self.last = Some((key, slot));
         if let Some(i) = slot {
             self.groups[i].1.push(at);
         }
@@ -633,7 +659,7 @@ fn diff_sheet(p: &Prepared, wa: &Workbook, wb: &Workbook, shifts: &Shifts, opt: 
     d.cols_deleted = collapse_cols(&cols_del);
     d.cols_inserted = collapse_cols(&cols_ins);
 
-    let mut styles = StyleGroups { cache: HashMap::new(), index: HashMap::new(), groups: Vec::new() };
+    let mut styles = StyleGroups { last: None, cache: HashMap::new(), index: HashMap::new(), groups: Vec::new() };
     let (mut del_row_cells, mut del_col_cells): (Vec<&Cell>, Vec<&Cell>) = (vec![], vec![]);
     let (mut ins_row_cells, mut ins_col_cells): (Vec<&Cell>, Vec<&Cell>) = (vec![], vec![]);
 
@@ -824,33 +850,84 @@ fn scalar(what: &str, old: Option<String>, new: Option<String>, out: &mut Vec<Ch
     out.push(Change { kind, what: what.into(), key: String::new(), old, new, note: None });
 }
 
+/// Sparse per-index properties (column widths, row heights...): `(index, value id)`.
+/// Values are stored once per source span, not once per index: a width set on
+/// all 16384 columns is one string.
+#[derive(Default)]
+struct AxisProps {
+    at: Vec<(u32, u32)>,
+    values: Vec<String>,
+}
+
+impl AxisProps {
+    fn value(&mut self, v: String) -> u32 {
+        self.values.push(v);
+        self.values.len() as u32 - 1
+    }
+    fn set(&mut self, index: u32, value: u32) {
+        self.at.push((index, value));
+    }
+    /// Sort by index; where an index was set more than once the last value wins.
+    fn finish(mut self) -> Self {
+        if !self.at.is_sorted_by(|x, y| x.0 < y.0) {
+            self.at.sort_by_key(|x| x.0);
+            self.at.dedup_by(|later, earlier| {
+                let same = later.0 == earlier.0;
+                if same {
+                    earlier.1 = later.1;
+                }
+                same
+            });
+        }
+        self
+    }
+    fn get(&self, i: usize) -> Option<(u32, &str)> {
+        self.at.get(i).map(|&(k, v)| (k, self.values[v as usize].as_str()))
+    }
+}
+
 /// Per-index property diff (column widths, row heights...), collapsed into runs.
-fn axis_props(
-    what: &str,
-    old: &BTreeMap<u32, String>,
-    new: &BTreeMap<u32, String>,
-    default: &str,
-    label: &dyn Fn(u32, u32) -> String,
-    out: &mut Vec<Change>,
-) {
-    let keys: BTreeSet<u32> = old.keys().chain(new.keys()).copied().collect();
-    let mut run: Option<(u32, u32, String, String)> = None;
-    let mut flush = |run: &mut Option<(u32, u32, String, String)>| {
+fn axis_props(what: &str, old: &AxisProps, new: &AxisProps, default: &str, label: &dyn Fn(u32, u32) -> String, out: &mut Vec<Change>) {
+    let mut run: Option<(u32, u32, &str, &str)> = None;
+    let mut flush = |run: &mut Option<(u32, u32, &str, &str)>| {
         if let Some((a, b, o, n)) = run.take() {
-            out.push(Change { kind: Kind::Modified, what: what.into(), key: label(a, b), old: Some(o), new: Some(n), note: None });
+            out.push(Change {
+                kind: Kind::Modified,
+                what: what.into(),
+                key: label(a, b),
+                old: Some(o.to_string()),
+                new: Some(n.to_string()),
+                note: None,
+            });
         }
     };
-    for k in keys {
-        let o = old.get(&k).map(String::as_str).unwrap_or(default);
-        let n = new.get(&k).map(String::as_str).unwrap_or(default);
+    let (mut i, mut j) = (0usize, 0usize);
+    loop {
+        // Walk the union of both index lists in order.
+        let (k, o, n) = match (old.get(i), new.get(j)) {
+            (None, None) => break,
+            (Some((ka, o)), Some((kb, n))) if ka == kb => {
+                (i, j) = (i + 1, j + 1);
+                (ka, o, n)
+            }
+            (Some((ka, o)), kb) if kb.is_none_or(|(kb, _)| ka < kb) => {
+                i += 1;
+                (ka, o, default)
+            }
+            (_, Some((kb, n))) => {
+                j += 1;
+                (kb, default, n)
+            }
+            (Some(_), None) => unreachable!(),
+        };
         if o == n {
             continue;
         }
         match &mut run {
-            Some((_, end, ro, rn)) if *end + 1 == k && ro == o && rn == n => *end = k,
+            Some((_, end, ro, rn)) if *end + 1 == k && *ro == o && *rn == n => *end = k,
             _ => {
                 flush(&mut run);
-                run = Some((k, k, o.to_string(), n.to_string()));
+                run = Some((k, k, o, n));
             }
         }
     }
@@ -869,9 +946,11 @@ fn layout_diff(a: &Sheet, b: &Sheet, maps: &Maps, shifts: &Shifts, out: &mut Vec
     scalar("page setup", a.page_setup.clone(), b.page_setup.clone(), out);
 
     // Column widths / hidden columns
-    let cols = |s: &Sheet, old_side: bool| -> (BTreeMap<u32, String>, BTreeMap<u32, String>) {
-        let (mut w, mut h) = (BTreeMap::new(), BTreeMap::new());
+    let cols = |s: &Sheet, old_side: bool| -> (AxisProps, AxisProps) {
+        let (mut w, mut h) = (AxisProps::default(), AxisProps::default());
+        let hidden = h.value("hidden".to_string());
         for span in &s.cols {
+            let width = span.width.map(|x| w.value(dim_str(x)));
             for c in span.min..=span.max.min(MAX_COL) {
                 let key = if old_side {
                     match maps.cols.to_new(c) {
@@ -884,23 +963,24 @@ fn layout_diff(a: &Sheet, b: &Sheet, maps: &Maps, shifts: &Shifts, out: &mut Vec
                     }
                     c
                 };
-                if let Some(width) = span.width {
-                    w.insert(key, dim_str(width));
+                if let Some(width) = width {
+                    w.set(key, width);
                 }
                 if span.hidden {
-                    h.insert(key, "hidden".to_string());
+                    h.set(key, hidden);
                 }
             }
         }
-        (w, h)
+        (w.finish(), h.finish())
     };
     let ((wa, ha), (wb, hb)) = (cols(a, true), cols(b, false));
     let col_label = |x: u32, y: u32| if x == y { col_name(x) } else { format!("{}:{}", col_name(x), col_name(y)) };
     axis_props("column width", &wa, &wb, "default", &col_label, out);
     axis_props("column visibility", &ha, &hb, "visible", &col_label, out);
 
-    let rows = |s: &Sheet, old_side: bool| -> (BTreeMap<u32, String>, BTreeMap<u32, String>) {
-        let (mut ht, mut h) = (BTreeMap::new(), BTreeMap::new());
+    let rows = |s: &Sheet, old_side: bool| -> (AxisProps, AxisProps) {
+        let (mut ht, mut h) = (AxisProps::default(), AxisProps::default());
+        let hidden = h.value("hidden".to_string());
         for (&r, p) in &s.rows {
             let key = if old_side {
                 match maps.rows.to_new(r) {
@@ -914,13 +994,14 @@ fn layout_diff(a: &Sheet, b: &Sheet, maps: &Maps, shifts: &Shifts, out: &mut Vec
                 r
             };
             if let Some(x) = p.height {
-                ht.insert(key, dim_str(x));
+                let v = ht.value(dim_str(x));
+                ht.set(key, v);
             }
             if p.hidden {
-                h.insert(key, "hidden".to_string());
+                h.set(key, hidden);
             }
         }
-        (ht, h)
+        (ht.finish(), h.finish())
     };
     let ((hta, hda), (htb, hdb)) = (rows(a, true), rows(b, false));
     let row_label = |x: u32, y: u32| if x == y { x.to_string() } else { format!("{x}-{y}") };
@@ -986,6 +1067,9 @@ fn sheet_similarity(a: &View, b: &View) -> f32 {
     bag_similarity(&x, &y)
 }
 
+/// Below this many cells (both workbooks), sheets are compared on the calling thread.
+const PARALLEL_CELLS: usize = 20_000;
+
 pub fn diff(wa: &Workbook, wb: &Workbook, old_label: &str, new_label: &str, opt: &Options) -> WorkbookDiff {
     let (old_sheets, new_sheets): (Vec<&Sheet>, Vec<&Sheet>) = (wa.sheets.iter().collect(), wb.sheets.iter().collect());
 
@@ -1020,23 +1104,25 @@ pub fn diff(wa: &Workbook, wb: &Workbook, old_label: &str, new_label: &str, opt:
 
     // Phase 1: line up every pair (in parallel). All pairs are needed, even
     // filtered-out ones: formulas elsewhere may point into them.
-    let prepared: Vec<Option<Prepared>> = std::thread::scope(|scope| {
-        let handles: Vec<_> = new_sheets
-            .iter()
-            .enumerate()
-            .map(|(j, &ns)| {
-                let pair = pair_of_new[j].map(|i| old_sheets[i]);
-                scope.spawn(move || {
-                    pair.map(|os| {
-                        let (va, vb) = (View::new(os), View::new(ns));
-                        let maps = build_maps(&va, &vb, opt.align);
-                        Prepared { old: os, new: ns, va, vb, maps }
-                    })
-                })
-            })
-            .collect();
-        handles.into_iter().map(|h| h.join().ok().flatten()).collect()
-    });
+    // Small workbooks are done before a thread could even start.
+    let parallel = new_sheets.len() > 1 && wa.sheets.iter().chain(&wb.sheets).map(|s| s.cells.len()).sum::<usize>() >= PARALLEL_CELLS;
+    let prepare = |j: usize| -> Option<Prepared> {
+        let ns = new_sheets[j];
+        pair_of_new[j].map(|i| old_sheets[i]).map(|os| {
+            let (va, vb) = (View::new(os), View::new(ns));
+            let maps = build_maps(&va, &vb, opt.align);
+            Prepared { old: os, new: ns, va, vb, maps }
+        })
+    };
+    let prepare = &prepare;
+    let prepared: Vec<Option<Prepared>> = if parallel {
+        std::thread::scope(|scope| {
+            let handles: Vec<_> = (0..new_sheets.len()).map(|j| scope.spawn(move || prepare(j))).collect();
+            handles.into_iter().map(|h| h.join().ok().flatten()).collect()
+        })
+    } else {
+        (0..new_sheets.len()).map(prepare).collect()
+    };
     let shifts = Shifts {
         by_sheet: prepared.iter().flatten().map(|p| (p.old.name.to_lowercase(), &p.maps)).collect(),
         none: prepared.iter().flatten().all(|p| p.maps.identity),
@@ -1044,22 +1130,23 @@ pub fn diff(wa: &Workbook, wb: &Workbook, old_label: &str, new_label: &str, opt:
 
     // Phase 2: compare (in parallel).
     let shifts_ref = &shifts;
-    let mut sheet_diffs: Vec<Option<SheetDiff>> = std::thread::scope(|scope| {
-        let handles: Vec<_> = new_sheets
-            .iter()
-            .enumerate()
-            .map(|(j, &ns)| {
-                let p = prepared[j].as_ref();
-                let skip = !wanted(&[ns.name.as_str(), p.map(|p| p.old.name.as_str()).unwrap_or("")]);
-                scope.spawn(move || match p {
-                    _ if skip => None,
-                    Some(p) => Some(diff_sheet(p, wa, wb, shifts_ref, opt)),
-                    None => Some(whole_sheet(ns, wb, SheetStatus::Added, opt)),
-                })
-            })
-            .collect();
-        handles.into_iter().map(|h| h.join().ok().flatten()).collect()
-    });
+    let compare = |j: usize, ns: &Sheet| -> Option<SheetDiff> {
+        let p = prepared[j].as_ref();
+        match p {
+            _ if !wanted(&[ns.name.as_str(), p.map(|p| p.old.name.as_str()).unwrap_or("")]) => None,
+            Some(p) => Some(diff_sheet(p, wa, wb, shifts_ref, opt)),
+            None => Some(whole_sheet(ns, wb, SheetStatus::Added, opt)),
+        }
+    };
+    let compare = &compare;
+    let mut sheet_diffs: Vec<Option<SheetDiff>> = if parallel {
+        std::thread::scope(|scope| {
+            let handles: Vec<_> = new_sheets.iter().enumerate().map(|(j, &ns)| scope.spawn(move || compare(j, ns))).collect();
+            handles.into_iter().map(|h| h.join().ok().flatten()).collect()
+        })
+    } else {
+        new_sheets.iter().enumerate().map(|(j, &ns)| compare(j, ns)).collect()
+    };
 
     let mut sheets: Vec<SheetDiff> = Vec::new();
     for (j, d) in sheet_diffs.iter_mut().enumerate() {

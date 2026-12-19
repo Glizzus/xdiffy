@@ -121,8 +121,15 @@ fn corpus_cases() {
         let strings =
             |key: &str| -> Vec<String> { meta[key].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).collect() };
         let opt = options(&strings("args"));
-        let read = |f: &str| xdiffy::xlsx::read(&std::fs::read(dir.join(f)).unwrap()).unwrap_or_else(|e| panic!("{name}/{f}: {e}"));
-        let (a, b) = (read("old.xlsx"), read("new.xlsx"));
+        // Read the pair the way the CLI does, and each file on its own: both must give the same workbooks.
+        let bytes = |f: &str| std::fs::read(dir.join(f)).unwrap();
+        let (old_bytes, new_bytes) = (bytes("old.xlsx"), bytes("new.xlsx"));
+        let (a, b) = xdiffy::xlsx::read_pair(&old_bytes, &new_bytes);
+        let (a, b) = (a.unwrap_or_else(|e| panic!("{name}/old.xlsx: {e}")), b.unwrap_or_else(|e| panic!("{name}/new.xlsx: {e}")));
+        for (label, paired, alone) in [("old", &a, &old_bytes), ("new", &b, &new_bytes)] {
+            let alone = xdiffy::xlsx::read(alone).unwrap_or_else(|e| panic!("{name}/{label}.xlsx: {e}"));
+            assert!(format!("{paired:?}") == format!("{alone:?}"), "{name}: {label}.xlsx reads differently as half of a pair");
+        }
         let d = diff(&a, &b, "old.xlsx", "new.xlsx", &opt);
         let out = text(&d);
 

@@ -117,30 +117,32 @@ fn parse_args(args: Vec<String>) -> Result<Cli, String> {
     Ok(cli)
 }
 
-/// Load a workbook from a path, `/dev/null`, or a `REV:path` git object.
-fn load(spec: &str) -> Result<Workbook, String> {
-    let bytes = if spec == "/dev/null" || spec == "nul" || spec == "NUL" {
-        Vec::new()
-    } else {
-        match std::fs::read(spec) {
-            Ok(b) => b,
-            Err(e) => {
-                let is_git_spec = spec.split_once(':').is_some_and(|(rev, path)| rev.len() > 1 && !path.is_empty());
-                if !is_git_spec {
-                    return Err(format!("{spec}: {e}"));
-                }
-                let out = std::process::Command::new("git")
-                    .args(["show", spec])
-                    .output()
-                    .map_err(|ge| format!("{spec}: {e}; and could not run git: {ge}"))?;
-                if !out.status.success() {
-                    return Err(format!("{spec}: not a file, and `git show` failed: {}", String::from_utf8_lossy(&out.stderr).trim()));
-                }
-                out.stdout
+/// The bytes of a workbook given as a path, `/dev/null`, or a `REV:path` git object.
+fn load_bytes(spec: &str) -> Result<Vec<u8>, String> {
+    if spec == "/dev/null" || spec == "nul" || spec == "NUL" {
+        return Ok(Vec::new());
+    }
+    match std::fs::read(spec) {
+        Ok(b) => Ok(b),
+        Err(e) => {
+            let is_git_spec = spec.split_once(':').is_some_and(|(rev, path)| rev.len() > 1 && !path.is_empty());
+            if !is_git_spec {
+                return Err(format!("{spec}: {e}"));
             }
+            let out = std::process::Command::new("git")
+                .args(["show", spec])
+                .output()
+                .map_err(|ge| format!("{spec}: {e}; and could not run git: {ge}"))?;
+            if !out.status.success() {
+                return Err(format!("{spec}: not a file, and `git show` failed: {}", String::from_utf8_lossy(&out.stderr).trim()));
+            }
+            Ok(out.stdout)
         }
-    };
-    xdiffy::xlsx::read(&bytes).map_err(|e| format!("{spec}: {e}"))
+    }
+}
+
+fn load(spec: &str) -> Result<Workbook, String> {
+    xdiffy::xlsx::read(&load_bytes(spec)?).map_err(|e| format!("{spec}: {e}"))
 }
 
 /// A --sheet name that matches nothing is almost certainly a typo; failing
@@ -220,12 +222,29 @@ fn run() -> Result<ExitCode, String> {
         return Err("expected two workbooks to compare: xdiffy <OLD> <NEW> (see --help)".into());
     };
 
-    // Parse both workbooks concurrently.
-    let (wa, wb) = std::thread::scope(|s| {
-        let h = s.spawn(|| load(old));
-        let b = load(new);
-        (h.join().unwrap_or_else(|_| Err("reader panicked".into())), b)
-    });
+    // Fetch both files, side by side unless they are small local files (a
+    // thread would take longer than reading them; `git show` always takes a while).
+    let small = |spec: &str| std::fs::metadata(spec).is_ok_and(|m| m.len() < 64 * 1024);
+    let (a, b) = if small(old) && small(new) {
+        (load_bytes(old), load_bytes(new))
+    } else {
+        std::thread::scope(|s| {
+            let h = s.spawn(|| load_bytes(old));
+            let b = load_bytes(new);
+            (h.join().unwrap_or_else(|_| Err("reader panicked".into())), b)
+        })
+    };
+    let a = a?;
+    let b = match b {
+        Ok(b) => b,
+        Err(e) => {
+            // Problems with the old file are reported first, as if read in order.
+            xdiffy::xlsx::read(&a).map_err(|e| format!("{old}: {e}"))?;
+            return Err(e);
+        }
+    };
+    let (wa, wb) = xdiffy::xlsx::read_pair(&a, &b);
+    let (wa, wb) = (wa.map_err(|e| format!("{old}: {e}")), wb.map_err(|e| format!("{new}: {e}")));
     let (wa, wb) = (wa?, wb?);
     check_sheet_names(&cli.diff.sheets, &[&wa, &wb])?;
 
@@ -244,7 +263,10 @@ fn run() -> Result<ExitCode, String> {
         };
         emit(&out);
     }
-    Ok(if cli.exit_code && !d.identical { ExitCode::from(1) } else { ExitCode::SUCCESS })
+    let code = if cli.exit_code && !d.identical { ExitCode::from(1) } else { ExitCode::SUCCESS };
+    // The process is about to exit: freeing millions of cells one by one would only delay that.
+    std::mem::forget((wa, wb, d, a, b));
+    Ok(code)
 }
 
 fn main() -> ExitCode {
