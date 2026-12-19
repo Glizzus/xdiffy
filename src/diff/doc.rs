@@ -6,11 +6,12 @@
 
 use super::Options;
 use crate::align::align;
-use crate::doc_model::{Block, Document, Image, List, Paragraph, Story, StyleDef, Table, Tracked};
+use crate::doc_model::{Block, Cell, Document, Fmt, Image, List, Paragraph, Story, StyleDef, Table, Tracked};
 use crate::ooxml::xml::fnv;
-use crate::textdiff::{self, Segment, TextDiff};
+use crate::textdiff::{self, Segment};
 use serde::Serialize;
-use std::collections::HashMap;
+use std::borrow::Cow;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,6 +45,12 @@ pub struct Prop {
     pub prop: String,
     pub old: String,
     pub new: String,
+}
+
+impl From<(&str, String, String)> for Prop {
+    fn from((prop, old, new): (&str, String, String)) -> Prop {
+        Prop { prop: prop.into(), old, new }
+    }
 }
 
 #[derive(Serialize, Debug, Clone)]
@@ -91,14 +98,9 @@ pub struct Hunk {
 
 impl Hunk {
     pub fn title(&self) -> String {
-        let mut t = self.story.clone();
-        if let Some(status) = self.status {
-            t.push_str(&format!(" ({status})"));
-        }
-        if let Some(section) = &self.section {
-            t.push_str(&format!(" › {section}"));
-        }
-        t
+        let status = self.status.map(|s| format!(" ({s})")).unwrap_or_default();
+        let section = self.section.as_ref().map(|s| format!(" › {s}")).unwrap_or_default();
+        format!("{}{status}{section}", self.story)
     }
 }
 
@@ -192,8 +194,18 @@ fn hash_str(tag: u8, s: &str) -> u64 {
     h.wrapping_mul(31).wrapping_add(tag as u64).max(1)
 }
 
-fn table_text(t: &Table) -> String {
-    t.rows.iter().map(|r| r.iter().map(|c| c.text()).collect::<Vec<_>>().join("\u{1f}")).collect::<Vec<_>>().join("\u{1e}")
+/// The text of the cells of a row, with `sep` between them.
+fn row_text(row: &[Cell], sep: &str) -> String {
+    row.iter().map(Cell::text).collect::<Vec<_>>().join(sep)
+}
+
+/// The text that blocks are matched on: a paragraph's own, every cell of a table. A picture has none.
+fn block_text(b: &Block) -> Cow<'_, str> {
+    match b {
+        Block::Paragraph(p) => Cow::Borrowed(&p.text),
+        Block::Table(t) => Cow::Owned(t.rows.iter().map(|r| row_text(r, "\u{1f}")).collect::<Vec<_>>().join("\u{1e}")),
+        Block::Image(_) => Cow::Borrowed(""),
+    }
 }
 
 /// What alignment needs to know about each block of a story.
@@ -221,8 +233,8 @@ fn block_hashes(b: &Block) -> (u64, u64, usize) {
             (hash_str(1, &p.text), signature, words)
         }
         Block::Table(t) => {
-            let text = table_text(t);
-            let header = t.rows.first().map(|r| r.iter().map(|c| c.text()).collect::<Vec<_>>().join("\u{1f}")).unwrap_or_default();
+            let text = block_text(b);
+            let header = t.rows.first().map(|r| row_text(r, "\u{1f}")).unwrap_or_default();
             (hash_str(2, &text), hash_str(2, &header.to_lowercase()), textdiff::bag_signature(&text).1)
         }
         Block::Image(i) => (hash_str(3, &i.sha256), 3, 0),
@@ -246,124 +258,69 @@ impl<'a> View<'a> {
         } else {
             blocks.iter().map(block_hashes).collect()
         };
-        let mut v = View {
+        View {
             blocks,
-            strict: Vec::with_capacity(n),
-            loose: Vec::with_capacity(n),
-            words: Vec::with_capacity(n),
+            strict: hashes.iter().map(|h| h.0).collect(),
+            loose: hashes.iter().map(|h| h.1).collect(),
+            words: hashes.iter().map(|h| h.2).collect(),
             bags: vec![std::cell::OnceCell::new(); n],
-            number: Vec::with_capacity(n),
-        };
-        let (mut paragraphs, mut tables, mut images) = (0, 0, 0);
-        for (b, (strict, loose, words)) in blocks.iter().zip(hashes) {
-            let count = match b {
-                Block::Paragraph(_) => &mut paragraphs,
-                Block::Table(_) => &mut tables,
-                Block::Image(_) => &mut images,
-            };
-            *count += 1;
-            v.strict.push(strict);
-            v.loose.push(loose);
-            v.words.push(words);
-            v.number.push(*count);
+            number: story.numbers(),
         }
-        v
     }
 
     /// The words of block `i` as a sorted bag.
     fn bag(&self, i: usize) -> &[u64] {
-        self.bags[i].get_or_init(|| match &self.blocks[i] {
-            Block::Paragraph(p) => textdiff::bag(&p.text),
-            Block::Table(t) => textdiff::bag(&table_text(t)),
-            Block::Image(_) => Vec::new(),
-        })
+        self.bags[i].get_or_init(|| textdiff::bag(&block_text(&self.blocks[i])))
     }
 
     fn addr(&self, i: usize) -> String {
-        match &self.blocks[i] {
-            Block::Paragraph(_) => format!("¶{}", self.number[i]),
-            Block::Table(_) => format!("table {}", self.number[i]),
-            Block::Image(_) => format!("image {}", self.number[i]),
-        }
+        self.blocks[i].addr(self.number[i])
+    }
+
+    /// Block `i` as a whole, for a change of `kind`: added, removed or moved.
+    fn whole(&self, i: usize, kind: DocKind) -> DocChange {
+        let (item, text) = match &self.blocks[i] {
+            Block::Paragraph(p) => (Item::Paragraph, format!("{}{}", List::marker(p.list), p.text)),
+            // Size on the first line, then one line per row.
+            Block::Table(t) => {
+                (Item::Table, std::iter::once(t.dimensions()).chain(t.rows.iter().map(|r| row_line(r))).collect::<Vec<_>>().join("\n"))
+            }
+            Block::Image(i) => (Item::Image, i.describe()),
+        };
+        DocChange { text: Some(text), ..DocChange::new(kind, item, self.addr(i)) }
     }
 }
 
-fn paragraph_line(p: &Paragraph) -> String {
-    format!("{}{}", List::marker(p.list), p.text)
+/// Cells on one line, as a row or a column is shown.
+fn one_line(cells: &[String]) -> String {
+    cells.iter().map(|c| c.replace('\n', " / ")).collect::<Vec<_>>().join(" | ")
 }
 
-fn row_line(t: &Table, r: usize) -> String {
-    t.rows[r].iter().map(|c| c.text().replace('\n', " / ")).collect::<Vec<_>>().join(" | ")
-}
-
-fn column_line(t: &Table, col: usize) -> String {
-    (0..t.rows.len()).map(|r| t.cell(r, col).map(|c| c.text().replace('\n', " / ")).unwrap_or_default()).collect::<Vec<_>>().join(" | ")
-}
-
-/// A block that exists on one side only, as changes of `kind`.
-fn whole_block(v: &View, i: usize, kind: DocKind, out: &mut Vec<DocChange>) {
-    let addr = v.addr(i);
-    match &v.blocks[i] {
-        Block::Paragraph(p) => {
-            let mut c = DocChange::new(kind, Item::Paragraph, addr);
-            c.text = Some(paragraph_line(p));
-            out.push(c);
-        }
-        Block::Table(t) => {
-            let mut c = DocChange::new(kind, Item::Table, addr);
-            c.text = Some(table_summary(t));
-            out.push(c);
-        }
-        Block::Image(i) => {
-            let mut c = DocChange::new(kind, Item::Image, addr);
-            c.text = Some(i.describe());
-            out.push(c);
-        }
-    }
-}
-
-/// Size on the first line, then one line per row.
-fn table_summary(t: &Table) -> String {
-    let mut s = format!("{} × {}", plural(t.rows.len(), "row"), plural(t.columns(), "column"));
-    for r in 0..t.rows.len() {
-        s.push('\n');
-        s.push_str(&row_line(t, r));
-    }
-    s
-}
-
-fn plural(n: usize, word: &str) -> String {
-    format!("{n} {word}{}", if n == 1 { "" } else { "s" })
+fn row_line(row: &[Cell]) -> String {
+    one_line(&row.iter().map(Cell::text).collect::<Vec<_>>())
 }
 
 /// Style definitions of both documents, for telling a change made to a
 /// paragraph from one made to the style it uses.
 struct StyleTables<'a> {
-    old: &'a std::collections::BTreeMap<String, StyleDef>,
-    new: &'a std::collections::BTreeMap<String, StyleDef>,
+    old: &'a BTreeMap<String, StyleDef>,
+    new: &'a BTreeMap<String, StyleDef>,
 }
 
 impl StyleTables<'_> {
     /// Did the definition of `style` change `prop` from `old` to `new`?
     /// Such a change is reported once, with the style, not on every paragraph.
-    fn explains(&self, style: &str, paragraph_prop: bool, prop: &str, old: &str, new: &str) -> bool {
-        self.values(style, paragraph_prop, prop).is_some_and(|(va, vb)| va != vb && va == old && vb == new)
-    }
-
-    /// The same for a character style, whose effect depends on the paragraph
-    /// it is used in: there one end of the change is evidence enough.
-    fn explains_either(&self, style: &str, prop: &str, old: &str, new: &str) -> bool {
-        self.values(style, false, prop).is_some_and(|(va, vb)| va != vb && (va == old || vb == new))
-    }
-
-    /// What `style` says about `prop` in the old and the new document.
-    fn values(&self, style: &str, paragraph_prop: bool, prop: &str) -> Option<(String, String)> {
+    /// The effect of a character style depends on the paragraph it is used in:
+    /// for one (`either_end`), one end of the change is evidence enough.
+    fn explains(&self, style: &str, paragraph_prop: bool, either_end: bool, prop: &str, old: &str, new: &str) -> bool {
         let key = style.to_lowercase();
+        // What the style says about `prop` in one of the documents.
         let value = |d: &StyleDef| -> Option<String> {
             let props = if paragraph_prop { d.para.props() } else { d.chars.props() };
             props.into_iter().find(|(p, _)| *p == prop).map(|(_, v)| v)
         };
-        Some((value(self.old.get(&key)?)?, value(self.new.get(&key)?)?))
+        let (Some(va), Some(vb)) = (self.old.get(&key).and_then(value), self.new.get(&key).and_then(value)) else { return false };
+        va != vb && if either_end { va == old || vb == new } else { va == old && vb == new }
     }
 }
 
@@ -389,17 +346,19 @@ fn format_changes(
     out: &mut Vec<DocChange>,
 ) {
     let same_style = a.props.style.eq_ignore_ascii_case(&b.props.style);
+    let by_paragraph_style = |paragraph_prop: bool, prop: &str, old: &str, new: &str| {
+        same_style && styles.explains(&b.props.style, paragraph_prop, false, prop, old, new)
+    };
+    let or_none = |s: &str| if s.is_empty() { "none".to_string() } else { s.to_string() };
     let mut whole: Vec<Prop> = Vec::new();
     if !same_style {
-        whole.push(Prop { prop: "style".into(), old: or_none(&a.props.style), new: or_none(&b.props.style) });
+        whole.push(("style", or_none(&a.props.style), or_none(&b.props.style)).into());
     }
-    for (prop, old, new) in a.props.fmt.diff(&b.props.fmt) {
-        if !(same_style && styles.explains(&b.props.style, true, prop, &old, &new)) {
-            whole.push(Prop { prop: prop.into(), old, new });
-        }
-    }
+    whole.extend(
+        a.props.fmt.diff(&b.props.fmt).into_iter().filter(|(prop, old, new)| !by_paragraph_style(true, prop, old, new)).map(Prop::from),
+    );
     if a.list != b.list {
-        whole.push(Prop { prop: "list".into(), old: List::describe(a.list), new: List::describe(b.list) });
+        whole.push(("list", List::describe(a.list), List::describe(b.list)).into());
     }
 
     // Cut the shared text where either side changes formatting, and compare piece by piece.
@@ -429,18 +388,17 @@ fn format_changes(
             if text.trim().is_empty() {
                 continue;
             }
-            let mut props = Vec::new();
+            let mut props: Vec<Prop> = Vec::new();
             if !Arc::ptr_eq(&xa.fmt, &xb.fmt) {
-                for (prop, old, new) in xa.fmt.diff(&xb.fmt) {
-                    let by_paragraph_style = same_style && styles.explains(&b.props.style, false, prop, &old, &new);
-                    let by_character_style = xb
-                        .style
+                let by_character_style = |prop: &str, old: &str, new: &str| {
+                    xb.style
                         .as_deref()
-                        .is_some_and(|cs| xa.style.as_deref() == Some(cs) && styles.explains_either(cs, prop, &old, &new));
-                    if !by_paragraph_style && !by_character_style {
-                        props.push(Prop { prop: prop.into(), old, new });
-                    }
-                }
+                        .is_some_and(|cs| xa.style.as_deref() == Some(cs) && styles.explains(cs, false, true, prop, old, new))
+                };
+                let direct = |(prop, old, new): &(&str, String, String)| {
+                    !by_paragraph_style(false, prop, old, new) && !by_character_style(prop, old, new)
+                };
+                props.extend(xa.fmt.diff(&xb.fmt).into_iter().filter(direct).map(Prop::from));
             }
             if props.is_empty() {
                 open = false;
@@ -459,40 +417,31 @@ fn format_changes(
     if groups.len() == 1 && covers_all(&groups[0]) {
         whole.extend(groups.pop().map(|g| g.props).unwrap_or_default());
     }
+    let change = |quote: Option<String>, props: Vec<Prop>| DocChange {
+        quote,
+        props,
+        ..DocChange::new(DocKind::Format, Item::Paragraph, addr.to_string())
+    };
     if !whole.is_empty() {
-        let mut c = DocChange::new(DocKind::Format, Item::Paragraph, addr.to_string());
-        c.props = whole;
-        out.push(c);
+        out.push(change(None, whole));
     }
-    for g in groups {
-        let mut c = DocChange::new(DocKind::Format, Item::Paragraph, addr.to_string());
-        c.quote = Some(clip_quote(&b.text[g.start..g.end]));
-        c.props = g.props;
-        out.push(c);
-    }
-}
-
-fn or_none(s: &str) -> String {
-    if s.is_empty() { "none".into() } else { s.to_string() }
+    out.extend(groups.into_iter().map(|g| change(Some(clip_quote(&b.text[g.start..g.end])), g.props)));
 }
 
 fn image_changes(a: &Image, b: &Image, addr: String, out: &mut Vec<DocChange>) {
-    let mut props = Vec::new();
-    for (prop, old, new) in [
+    let props: Vec<Prop> = [
         ("content", a.content(), b.content()),
         ("size", a.size(), b.size()),
         ("alt", crate::model::quote(&a.alt), crate::model::quote(&b.alt)),
         ("placement", a.placement.clone(), b.placement.clone()),
-    ] {
-        if old != new {
-            props.push(Prop { prop: prop.into(), old, new });
-        }
-    }
+    ]
+    .into_iter()
+    .filter(|(_, old, new)| old != new)
+    .map(Prop::from)
+    .collect();
     if !props.is_empty() {
-        let mut c = DocChange::new(DocKind::Modified, Item::Image, addr);
-        c.quote = (!b.alt.is_empty()).then(|| b.alt.clone());
-        c.props = props;
-        out.push(c);
+        let quote = (!b.alt.is_empty()).then(|| b.alt.clone());
+        out.push(DocChange { quote, props, ..DocChange::new(DocKind::Modified, Item::Image, addr) });
     }
 }
 
@@ -550,80 +499,71 @@ fn table_changes(a: &Table, b: &Table, addr: &str, styles: &StyleTables, opt: &O
         let n = t.columns();
         (0..t.rows.len()).map(|r| (0..n).map(|c| t.cell(r, c).map(|c| c.text()).unwrap_or_default()).collect()).collect()
     };
+    // The same cells column by column: columns are lined up, and shown, like rows.
     let transpose =
         |g: &[Vec<String>], n: usize| -> Vec<Vec<String>> { (0..n).map(|c| g.iter().map(|row| row[c].clone()).collect()).collect() };
     let (ga, gb) = (grid(a), grid(b));
-    let cols = align_lines(&transpose(&ga, a.columns()), &transpose(&gb, b.columns()), true);
+    let (ca, cb) = (transpose(&ga, a.columns()), transpose(&gb, b.columns()));
+    let cols = align_lines(&ca, &cb, true);
     // Rows are compared on the columns both tables have, so a new column does not make every row look new.
     let keep = |g: &[Vec<String>], map: &[Option<usize>]| -> Vec<Vec<String>> {
         g.iter().map(|row| row.iter().enumerate().filter(|(c, _)| map[*c].is_some()).map(|(_, v)| v.clone()).collect()).collect()
     };
     let rows = align_lines(&keep(&ga, &cols.a_to_b), &keep(&gb, &cols.b_to_a), false);
 
-    for (c, _) in cols.a_to_b.iter().enumerate().filter(|(_, m)| m.is_none()) {
-        let mut ch = DocChange::new(DocKind::Removed, Item::Column, format!("{addr} column {}", c + 1));
-        ch.text = Some(column_line(a, c));
-        out.push(ch);
-    }
-    for (c, _) in cols.b_to_a.iter().enumerate().filter(|(_, m)| m.is_none()) {
-        let mut ch = DocChange::new(DocKind::Added, Item::Column, format!("{addr} column {}", c + 1));
-        ch.text = Some(column_line(b, c));
-        out.push(ch);
+    // A row or column that exists on one side only.
+    let line = |kind: DocKind, item: Item, n: usize, text: String| {
+        let what = if item == Item::Row { "row" } else { "column" };
+        DocChange { text: Some(text), ..DocChange::new(kind, item, format!("{addr} {what} {}", n + 1)) }
+    };
+    for (kind, columns, partner) in [(DocKind::Removed, &ca, &cols.a_to_b), (DocKind::Added, &cb, &cols.b_to_a)] {
+        for c in (0..columns.len()).filter(|&c| partner[c].is_none()) {
+            out.push(line(kind, Item::Column, c, one_line(&columns[c])));
+        }
     }
     let mut ra = 0;
-    let removed_row = |r: usize, out: &mut Vec<DocChange>| {
-        let mut ch = DocChange::new(DocKind::Removed, Item::Row, format!("{addr} row {}", r + 1));
-        ch.text = Some(row_line(a, r));
-        out.push(ch);
+    let removed_rows = |from: usize, to: usize, out: &mut Vec<DocChange>| {
+        for r in (from..to).filter(|&r| rows.a_to_b[r].is_none()) {
+            out.push(line(DocKind::Removed, Item::Row, r, row_line(&a.rows[r])));
+        }
     };
     for rb in 0..gb.len() {
         let Some(pa) = rows.b_to_a[rb] else {
-            let mut ch = DocChange::new(DocKind::Added, Item::Row, format!("{addr} row {}", rb + 1));
-            ch.text = Some(row_line(b, rb));
-            out.push(ch);
+            out.push(line(DocKind::Added, Item::Row, rb, row_line(&b.rows[rb])));
             continue;
         };
-        for r in (ra..pa).filter(|&r| rows.a_to_b[r].is_none()) {
-            removed_row(r, out);
-        }
+        removed_rows(ra, pa, out);
         ra = pa + 1;
         for cb in 0..b.columns() {
             let Some(ca) = cols.b_to_a[cb] else { continue };
             let cell = format!("{addr} R{}C{}", rb + 1, cb + 1);
-            let was = format!("{addr} R{}C{}", pa + 1, ca + 1);
             let (old, new) = (&ga[pa][ca], &gb[rb][cb]);
             if old != new {
-                let mut ch = DocChange::new(DocKind::Modified, Item::Cell, cell);
-                ch.old_addr = (was != ch.addr).then_some(was);
-                ch.segments = textdiff::diff(old, new).segments;
-                out.push(ch);
+                let was = format!("{addr} R{}C{}", pa + 1, ca + 1);
+                let segments = textdiff::diff(old, new).segments;
+                out.push(DocChange {
+                    old_addr: (was != cell).then_some(was),
+                    segments,
+                    ..DocChange::new(DocKind::Modified, Item::Cell, cell)
+                });
             } else if opt.styles
                 && let (Some(x), Some(y)) = (a.cell(pa, ca), b.cell(rb, cb))
                 && x.paragraphs.len() == y.paragraphs.len()
             {
+                let from = out.len();
                 for (p, q) in x.paragraphs.iter().zip(&y.paragraphs) {
-                    let mut found = Vec::new();
-                    format_changes(p, q, &[(0, 0, p.text.len())], styles, &cell, &mut found);
-                    found.iter_mut().for_each(|c| c.item = Item::Cell);
-                    out.extend(found);
+                    format_changes(p, q, &[(0, 0, p.text.len())], styles, &cell, out);
                 }
+                out[from..].iter_mut().for_each(|c| c.item = Item::Cell);
             }
         }
     }
-    for r in (ra..ga.len()).filter(|&r| rows.a_to_b[r].is_none()) {
-        removed_row(r, out);
-    }
+    removed_rows(ra, ga.len(), out);
 }
 
-/// Changes of one story, each with the index of the block it is shown at
-/// (in the new story, or the old one when `in_old`).
-struct Located {
-    in_old: bool,
-    block: usize,
-    change: DocChange,
-}
-
-fn story_changes(a: &Story, b: &Story, styles: &StyleTables, opt: &Options) -> Vec<Located> {
+/// Changes of one story, each with the title of the stretch it is shown in:
+/// that of its block in the new story, or in the old one for what was removed.
+fn story_changes<'a>(a: &'a Story, b: &'a Story, styles: &StyleTables, opt: &Options) -> Vec<(Option<&'a str>, DocChange)> {
     let (va, vb) = (View::new(a), View::new(b));
     let al = align(&va.strict, &vb.strict, Some((&va.loose, &vb.loose)), &|i, j| match (&a.blocks[i], &b.blocks[j]) {
         (Block::Paragraph(_), Block::Paragraph(_)) => {
@@ -665,91 +605,63 @@ fn story_changes(a: &Story, b: &Story, styles: &StyleTables, opt: &Options) -> V
         }
     }
 
-    let mut out: Vec<Located> = Vec::new();
-    let pair = |i: usize, j: usize, moved: bool, out: &mut Vec<Located>| {
+    let mut out = Vec::new();
+    let pair = |i: usize, j: usize, moved: bool, out: &mut Vec<_>| {
+        let mut found = Vec::new();
+        if moved {
+            found.push(DocChange { old_addr: Some(va.addr(i)), ..vb.whole(j, DocKind::Moved) });
+        }
         // Most pairs are the same block twice: nothing to find, nothing to build.
-        let same = a.blocks[i] == b.blocks[j];
-        if same && !moved {
-            return;
-        }
-        let mut found = Vec::new();
-        let addr = vb.addr(j);
-        match (&a.blocks[i], &b.blocks[j]) {
-            (Block::Paragraph(p), Block::Paragraph(q)) => {
-                let d = if p.text == q.text {
-                    TextDiff { segments: vec![], equal: vec![(0, 0, p.text.len())] }
-                } else {
-                    let d = textdiff::diff(&p.text, &q.text);
-                    let mut c = DocChange::new(DocKind::Modified, Item::Paragraph, addr.clone());
-                    c.old_addr = Some(va.addr(i)).filter(|was| *was != addr);
-                    c.segments = d.segments.clone();
-                    found.push(c);
-                    d
-                };
-                if moved {
-                    let mut c = DocChange::new(DocKind::Moved, Item::Paragraph, addr.clone());
-                    c.old_addr = Some(va.addr(i));
-                    c.text = Some(paragraph_line(q));
-                    found.push(c);
+        if a.blocks[i] != b.blocks[j] {
+            let addr = vb.addr(j);
+            match (&a.blocks[i], &b.blocks[j]) {
+                (Block::Paragraph(p), Block::Paragraph(q)) => {
+                    let mut equal = vec![(0, 0, p.text.len())];
+                    if p.text != q.text {
+                        let d = textdiff::diff(&p.text, &q.text);
+                        let old_addr = Some(va.addr(i)).filter(|was| *was != addr);
+                        found.push(DocChange {
+                            old_addr,
+                            segments: d.segments,
+                            ..DocChange::new(DocKind::Modified, Item::Paragraph, addr.clone())
+                        });
+                        equal = d.equal;
+                    }
+                    if opt.styles {
+                        format_changes(p, q, &equal, styles, &addr, &mut found);
+                    }
                 }
-                if opt.styles && !same {
-                    format_changes(p, q, &d.equal, styles, &addr, &mut found);
-                }
+                (Block::Table(s), Block::Table(t)) => table_changes(s, t, &addr, styles, opt, &mut found),
+                (Block::Image(x), Block::Image(y)) => image_changes(x, y, addr, &mut found),
+                _ => {}
             }
-            (Block::Table(s), Block::Table(t)) => {
-                if moved {
-                    let mut c = DocChange::new(DocKind::Moved, Item::Table, addr.clone());
-                    c.old_addr = Some(va.addr(i));
-                    c.text = Some(table_summary(t));
-                    found.push(c);
-                }
-                if !same {
-                    table_changes(s, t, &addr, styles, opt, &mut found);
-                }
-            }
-            (Block::Image(x), Block::Image(y)) => image_changes(x, y, addr, &mut found),
-            _ => {}
         }
-        out.extend(found.into_iter().map(|change| Located { in_old: false, block: j, change }));
-    };
-    let one_sided = |v: &View, i: usize, kind: DocKind, out: &mut Vec<Located>| {
-        let mut found = Vec::new();
-        whole_block(v, i, kind, &mut found);
-        out.extend(found.into_iter().map(|change| Located { in_old: kind == DocKind::Removed, block: i, change }));
+        out.extend(found.into_iter().map(|change| (b.section_of(j), change)));
     };
     // Walk the new story; what was removed is shown where it used to be,
     // ahead of anything added in the same place.
     let mut ia = 0;
-    let removed_up_to = |ia: &mut usize, end: usize, out: &mut Vec<Located>| {
-        for r in (*ia..end).filter(|&r| al.a_to_b[r].is_none() && !moved_away[r]) {
-            one_sided(&va, r, DocKind::Removed, out);
+    let removed = |from: usize, to: usize, out: &mut Vec<_>| {
+        for r in (from..to).filter(|&r| al.a_to_b[r].is_none() && !moved_away[r]) {
+            out.push((a.section_of(r), va.whole(r, DocKind::Removed)));
         }
-        *ia = end;
     };
     for j in 0..b.blocks.len() {
-        if let Some(i) = al.b_to_a[j] {
-            removed_up_to(&mut ia, i, &mut out);
-            ia = i + 1;
-            pair(i, j, false, &mut out);
-            continue;
-        }
+        // The next block that has a partner, which may be this one.
         let next_pair = al.b_to_a[j..].iter().flatten().next().copied().unwrap_or(a.blocks.len());
-        removed_up_to(&mut ia, next_pair, &mut out);
-        match moved_from[j] {
-            Some(i) => pair(i, j, true, &mut out),
-            None => one_sided(&vb, j, DocKind::Added, &mut out),
+        removed(ia, next_pair, &mut out);
+        ia = next_pair;
+        match (al.b_to_a[j], moved_from[j]) {
+            (Some(i), _) => {
+                ia = i + 1;
+                pair(i, j, false, &mut out);
+            }
+            (None, Some(i)) => pair(i, j, true, &mut out),
+            (None, None) => out.push((b.section_of(j), vb.whole(j, DocKind::Added))),
         }
     }
-    removed_up_to(&mut ia, a.blocks.len(), &mut out);
+    removed(ia, a.blocks.len(), &mut out);
     out
-}
-
-fn block_text(b: &Block) -> String {
-    match b {
-        Block::Paragraph(p) => p.text.clone(),
-        Block::Table(t) => table_text(t),
-        Block::Image(i) => i.sha256.clone(),
-    }
 }
 
 /// Changes to style definitions. A property a style merely inherits is
@@ -757,9 +669,9 @@ fn block_text(b: &Block) -> String {
 fn style_changes(styles: &StyleTables) -> Vec<DocChange> {
     let changes_of = |key: &str| -> Vec<Prop> {
         let (Some(a), Some(b)) = (styles.old.get(key), styles.new.get(key)) else { return Vec::new() };
-        let mut props: Vec<Prop> = a.chars.diff(&b.chars).into_iter().map(|(p, old, new)| Prop { prop: p.into(), old, new }).collect();
+        let mut props: Vec<Prop> = a.chars.diff(&b.chars).into_iter().map(Prop::from).collect();
         if a.paragraph && b.paragraph {
-            props.extend(a.para.diff(&b.para).into_iter().map(|(p, old, new)| Prop { prop: p.into(), old, new }));
+            props.extend(a.para.diff(&b.para).into_iter().map(Prop::from));
         }
         props
     };
@@ -777,9 +689,7 @@ fn style_changes(styles: &StyleTables) -> Vec<DocChange> {
             changes_of(key).into_iter().filter(|p| !inherited.contains(p)).collect()
         };
         if !props.is_empty() {
-            let mut c = DocChange::new(DocKind::Modified, Item::Style, format!("style {}", b.name));
-            c.props = props;
-            out.push(c);
+            out.push(DocChange { props, ..DocChange::new(DocKind::Modified, Item::Style, format!("style {}", b.name)) });
         }
     }
     out
@@ -788,46 +698,34 @@ fn style_changes(styles: &StyleTables) -> Vec<DocChange> {
 /// Compare two documents.
 pub fn diff(da: &Document, db: &Document, old_label: &str, new_label: &str, opt: &Options) -> DocDiff {
     let styles = StyleTables { old: &da.styles, new: &db.styles };
-    let mut hunks: Vec<Hunk> = Vec::new();
-
-    if opt.layout {
-        let mut changes = Vec::new();
-        let (old, new): (HashMap<&str, &str>, HashMap<&str, &str>) = (
-            da.page.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect(),
-            db.page.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect(),
-        );
-        // A file that is absent has no page setup to compare with.
-        if !da.stories.is_empty() && !db.stories.is_empty() {
-            for (key, value) in &db.page {
-                match old.get(key.as_str()) {
-                    Some(was) if was == value => {}
-                    Some(was) => {
-                        let mut c = DocChange::new(DocKind::Modified, Item::Page, key.clone());
-                        c.props = vec![Prop { prop: key.clone(), old: was.to_string(), new: value.clone() }];
-                        changes.push(c);
-                    }
-                    None => {
-                        let mut c = DocChange::new(DocKind::Added, Item::Page, key.clone());
-                        c.text = Some(value.clone());
-                        changes.push(c);
-                    }
-                }
-            }
-            for (key, value) in da.page.iter().filter(|(k, _)| !new.contains_key(k.as_str())) {
-                let mut c = DocChange::new(DocKind::Removed, Item::Page, key.clone());
-                c.text = Some(value.clone());
-                changes.push(c);
+    let page_change = |kind: DocKind, key: &String| DocChange::new(kind, Item::Page, key.clone());
+    let mut page = Vec::new();
+    // A file that is absent has no page setup to compare with.
+    if opt.layout && !da.stories.is_empty() && !db.stories.is_empty() {
+        fn by_key(d: &Document) -> HashMap<&str, &String> {
+            d.page.iter().map(|(k, v)| (k.as_str(), v)).collect()
+        }
+        let (old, new) = (by_key(da), by_key(db));
+        for (key, value) in &db.page {
+            match old.get(key.as_str()) {
+                Some(was) if *was == value => {}
+                Some(was) => page.push(DocChange {
+                    props: vec![(key.as_str(), (*was).clone(), value.clone()).into()],
+                    ..page_change(DocKind::Modified, key)
+                }),
+                None => page.push(DocChange { text: Some(value.clone()), ..page_change(DocKind::Added, key) }),
             }
         }
-        if !changes.is_empty() {
-            hunks.push(Hunk { story: "document".into(), section: None, status: None, changes });
+        for (key, value) in da.page.iter().filter(|(k, _)| !new.contains_key(k.as_str())) {
+            page.push(DocChange { text: Some(value.clone()), ..page_change(DocKind::Removed, key) });
         }
     }
-    if opt.styles {
-        // One table shared by both documents has no changes in it.
-        let changes = if Arc::ptr_eq(&da.styles, &db.styles) { Vec::new() } else { style_changes(&styles) };
+    // One table shared by both documents has no changes in it.
+    let style = if opt.styles && !Arc::ptr_eq(&da.styles, &db.styles) { style_changes(&styles) } else { Vec::new() };
+    let mut hunks: Vec<Hunk> = Vec::new();
+    for (story, changes) in [("document", page), ("styles", style)] {
         if !changes.is_empty() {
-            hunks.push(Hunk { story: "styles".into(), section: None, status: None, changes });
+            hunks.push(Hunk { story: story.into(), section: None, status: None, changes });
         }
     }
 
@@ -848,11 +746,10 @@ pub fn diff(da: &Document, db: &Document, old_label: &str, new_label: &str, opt:
             _ => None,
         };
         let (sa, sb) = (sa.unwrap_or(&empty), sb.unwrap_or(&empty));
-        for l in story_changes(sa, sb, &styles, opt) {
-            let section = if l.in_old { sa.section_of(l.block) } else { sb.section_of(l.block) }.map(str::to_string);
+        for (section, change) in story_changes(sa, sb, &styles, opt) {
             match hunks.last_mut() {
-                Some(h) if h.story == name && h.section == section => h.changes.push(l.change),
-                _ => hunks.push(Hunk { story: name.to_string(), section, status, changes: vec![l.change] }),
+                Some(h) if h.story == name && h.section.as_deref() == section => h.changes.push(change),
+                _ => hunks.push(Hunk { story: name.to_string(), section: section.map(str::to_string), status, changes: vec![change] }),
             }
         }
     }

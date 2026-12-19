@@ -19,56 +19,30 @@ fn wanted<'a>(wb: &'a Workbook, o: &'a ShowOptions) -> impl Iterator<Item = &'a 
 
 fn layout_lines(s: &Sheet) -> Vec<(String, String)> {
     let mut v: Vec<(String, String)> = Vec::new();
-    if let Some(f) = &s.freeze {
-        v.push(("freeze panes".into(), f.clone()));
+    for (what, value) in [
+        ("freeze panes", s.freeze.clone()),
+        ("tab color", s.tab_color.clone()),
+        ("sheet protection", s.protected.then(|| "protected".to_string())),
+        ("autofilter", s.auto_filter.map(|r| r.to_string())),
+        ("page setup", s.page_setup.clone()),
+    ] {
+        v.extend(value.map(|value| (what.to_string(), value)));
     }
-    if let Some(c) = &s.tab_color {
-        v.push(("tab color".into(), c.clone()));
-    }
-    if s.protected {
-        v.push(("sheet protection".into(), "protected".into()));
-    }
-    if let Some(r) = &s.auto_filter {
-        v.push(("autofilter".into(), r.to_string()));
-    }
-    if let Some(p) = &s.page_setup {
-        v.push(("page setup".into(), p.clone()));
-    }
-    for r in &s.merges {
-        v.push(("merge".into(), r.to_string()));
-    }
+    v.extend(s.merges.iter().map(|r| ("merge".into(), r.to_string())));
     for c in &s.cols {
         let label = if c.min == c.max { col_name(c.min) } else { format!("{}:{}", col_name(c.min), col_name(c.max)) };
-        if let Some(w) = c.width {
-            v.push((format!("column width {label}"), dim_str(w)));
-        }
-        if c.hidden {
-            v.push((format!("column {label}"), "hidden".into()));
-        }
+        v.extend(c.width.map(|w| (format!("column width {label}"), dim_str(w))));
+        v.extend(c.hidden.then(|| (format!("column {label}"), "hidden".into())));
     }
     for (r, p) in &s.rows {
-        if let Some(h) = p.height {
-            v.push((format!("row height {r}"), dim_str(h)));
-        }
-        if p.hidden {
-            v.push((format!("row {r}"), "hidden".into()));
-        }
+        v.extend(p.height.map(|h| (format!("row height {r}"), dim_str(h))));
+        v.extend(p.hidden.then(|| (format!("row {r}"), "hidden".into())));
     }
-    for r in &s.cond_formats {
-        v.push((format!("conditional format {}", r.sqref), r.describe()));
-    }
-    for r in &s.validations {
-        v.push((format!("validation {}", r.sqref), r.describe()));
-    }
-    for (r, t) in &s.hyperlinks {
-        v.push((format!("hyperlink {r}"), t.clone()));
-    }
-    for (p, t) in &s.comments {
-        v.push((format!("comment {}", cell_name(p.0, p.1)), quote(t)));
-    }
-    for (n, r) in &s.tables {
-        v.push((format!("table {n}"), r.to_string()));
-    }
+    v.extend(s.cond_formats.iter().map(|r| (format!("conditional format {}", r.sqref), r.describe())));
+    v.extend(s.validations.iter().map(|r| (format!("validation {}", r.sqref), r.describe())));
+    v.extend(s.hyperlinks.iter().map(|(r, t)| (format!("hyperlink {r}"), t.clone())));
+    v.extend(s.comments.iter().map(|(p, t)| (format!("comment {}", cell_name(p.0, p.1)), quote(t))));
+    v.extend(s.tables.iter().map(|(n, r)| (format!("table {n}"), r.to_string())));
     v
 }
 
@@ -81,6 +55,20 @@ fn style_briefs(wb: &Workbook, o: &ShowOptions) -> Vec<String> {
     wb.styles.iter().map(|s| s.brief(base)).collect()
 }
 
+/// The cells worth a line, as (address, literal content, style description).
+fn shown_cells<'a>(
+    wb: &'a Workbook,
+    s: &'a Sheet,
+    o: &'a ShowOptions,
+    briefs: &'a [String],
+) -> impl Iterator<Item = (String, String, &'a str)> {
+    s.cells.iter().filter_map(move |c| {
+        let lit = cell_literal(c, wb, o.cached_values);
+        let style = briefs.get(c.style as usize).map(String::as_str).unwrap_or("");
+        (!lit.is_empty() || !style.is_empty()).then(|| (cell_name(c.row, c.col), lit, style))
+    })
+}
+
 pub fn text(wb: &Workbook, o: &ShowOptions) -> String {
     let mut out = String::new();
     let briefs = style_briefs(wb, o);
@@ -88,13 +76,8 @@ pub fn text(wb: &Workbook, o: &ShowOptions) -> String {
         let used = s.used_range().map(|r| r.to_string()).unwrap_or_else(|| "empty".into());
         let state = if s.state == "visible" || s.state.is_empty() { String::new() } else { format!(" [{}]", s.state) };
         let _ = writeln!(out, "== sheet: {}{state} ({used}) ==", s.name);
-        for c in &s.cells {
-            let lit = cell_literal(c, wb, o.cached_values);
-            let style = briefs.get(c.style as usize).map(String::as_str).unwrap_or("");
-            if lit.is_empty() && style.is_empty() {
-                continue;
-            }
-            let _ = write!(out, "{}: {lit}", cell_name(c.row, c.col));
+        for (addr, lit, style) in shown_cells(wb, s, o, &briefs) {
+            let _ = write!(out, "{addr}: {lit}");
             if !style.is_empty() {
                 let _ = write!(out, "{}{{{style}}}", if lit.is_empty() { "" } else { "  " });
             }
@@ -122,24 +105,17 @@ pub fn json(wb: &Workbook, o: &ShowOptions) -> String {
     let briefs = style_briefs(wb, o);
     let sheets: Vec<J> = wanted(wb, o)
         .map(|s| {
-            let cells: Vec<J> = s
-                .cells
-                .iter()
-                .filter_map(|c| {
-                    let lit = cell_literal(c, wb, o.cached_values);
-                    let style = briefs.get(c.style as usize).map(String::as_str).unwrap_or("");
-                    if lit.is_empty() && style.is_empty() {
-                        return None;
-                    }
+            let cells: Vec<J> = shown_cells(wb, s, o, &briefs)
+                .map(|(addr, lit, style)| {
                     let mut m = serde_json::Map::new();
-                    m.insert("addr".into(), json!(cell_name(c.row, c.col)));
+                    m.insert("addr".into(), json!(addr));
                     if !lit.is_empty() {
                         m.insert("value".into(), json!(lit));
                     }
                     if !style.is_empty() {
                         m.insert("format".into(), json!(style));
                     }
-                    Some(J::Object(m))
+                    J::Object(m)
                 })
                 .collect();
             let layout: Vec<J> =

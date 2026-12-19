@@ -5,6 +5,12 @@ on:
     tags: ["v*"]
 permissions:
   contents: write
+env:
+  # Release binaries are built for size: a pinned nightly rebuilds the standard
+  # library without backtraces and panic messages (a panic just aborts), which
+  # takes a third off the binary. Tests, CI and `cargo install` stay on stable.
+  NIGHTLY: nightly-2026-12-19
+  RUSTFLAGS: -Zunstable-options -Cpanic=immediate-abort
 jobs:
   build:
     strategy:
@@ -17,12 +23,14 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: ${{ env.NIGHTLY }}
           targets: ${{ matrix.target }}
+          components: rust-src
       - if: contains(matrix.target, 'musl')
         run: sudo apt-get update && sudo apt-get install -y musl-tools
-      - run: cargo build --release --locked --target ${{ matrix.target }}
+      - run: cargo build --release --locked --target ${{ matrix.target }} -Zbuild-std=std,panic_abort -Zbuild-std-features=optimize_for_size
       - name: Package
         shell: bash
         run: |

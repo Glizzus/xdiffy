@@ -1,6 +1,6 @@
 //! GitHub-flavoured Markdown frontend, meant for PR comments.
 
-use super::{RenderOptions, clip, clip_pair, summary_line};
+use super::{Budget, RenderOptions, clip, clip_pair, plural, summary_line};
 use crate::diff::{Change, Kind, SheetDiff, SheetStatus, WorkbookDiff};
 use std::fmt::Write;
 
@@ -38,33 +38,33 @@ fn icon(k: Kind) -> &'static str {
 }
 
 fn change_item(c: &Change, max: usize) -> String {
-    let head = if c.key.is_empty() { c.what.clone() } else { format!("{} {}", c.what, code(&c.key)) };
-    let item = change_body(c, &head, max);
-    match &c.note {
-        Some(n) => format!("{item} — ⚠️ _{}_", esc(n)),
-        None => item,
+    let mut item = format!("- {} {}", icon(c.kind), c.what);
+    if !c.key.is_empty() {
+        let _ = write!(item, " {}", code(&c.key));
     }
-}
-
-fn change_body(c: &Change, head: &str, max: usize) -> String {
     match (&c.old, &c.new) {
         (Some(o), Some(n)) => {
             let (o, n) = clip_pair(o, n, max);
-            format!("- {} {head}: {} → {}", icon(c.kind), code(&o), code(&n))
+            let _ = write!(item, ": {} → {}", code(&o), code(&n));
         }
-        (Some(v), None) | (None, Some(v)) => format!("- {} {head}: {}", icon(c.kind), code(&clip(v, 0, max))),
-        (None, None) => format!("- {} {head}", icon(c.kind)),
+        (Some(v), None) | (None, Some(v)) => {
+            let _ = write!(item, ": {}", code(&clip(v, 0, max)));
+        }
+        (None, None) => {}
     }
+    if let Some(n) = &c.note {
+        let _ = write!(item, " — ⚠️ _{}_", esc(n));
+    }
+    item
 }
 
 fn sheet_summary(s: &SheetDiff) -> String {
     let mut parts = Vec::new();
-    let cells = s.cells.len();
-    if cells > 0 {
-        parts.push(format!("{cells} cell{}", if cells == 1 { "" } else { "s" }));
+    if !s.cells.is_empty() {
+        parts.push(plural(s.cells.len(), "cell"));
     }
     if !s.lines.is_empty() {
-        parts.push(format!("{} row/column block{}", s.lines.len(), if s.lines.len() == 1 { "" } else { "s" }));
+        parts.push(plural(s.lines.len(), "row/column block"));
     }
     let styled: usize = s.styles.iter().map(|x| x.cells).sum();
     if styled > 0 {
@@ -107,17 +107,7 @@ fn render_once(d: &WorkbookDiff, o: &RenderOptions, max_changes: usize) -> Strin
 
     for s in &d.sheets {
         let _ = writeln!(out, "\n<details open>\n<summary>{}</summary>\n", sheet_summary(s));
-        let mut budget = if max_changes == 0 { usize::MAX } else { max_changes };
-        let mut hidden = 0usize;
-        let mut take = |hidden: &mut usize| {
-            if budget == 0 {
-                *hidden += 1;
-                false
-            } else {
-                budget -= 1;
-                true
-            }
-        };
+        let mut budget = Budget::new(max_changes);
 
         let mut structure = Vec::new();
         for (label, list) in [
@@ -137,7 +127,7 @@ fn render_once(d: &WorkbookDiff, o: &RenderOptions, max_changes: usize) -> Strin
         if !s.lines.is_empty() || !s.cells.is_empty() {
             let _ = writeln!(out, "| | Cell | Before | After |\n|:-:|:--|:--|:--|");
             for l in &s.lines {
-                if !take(&mut hidden) {
+                if !budget.take() {
                     continue;
                 }
                 let cells: Vec<String> =
@@ -147,19 +137,17 @@ fn render_once(d: &WorkbookDiff, o: &RenderOptions, max_changes: usize) -> Strin
                 let _ = writeln!(out, "| {} | {} {} | {before} | {after} |", icon(l.kind), l.axis, l.label);
             }
             for c in &s.cells {
-                if !take(&mut hidden) {
+                if !budget.take() {
                     continue;
                 }
                 let addr = match &c.old_addr {
                     Some(old) => format!("{} <sub>was {old}</sub>", tcode(&c.addr)),
                     None => tcode(&c.addr),
                 };
+                let alone = |v: &Option<String>| v.as_deref().map(|v| clip(v, 0, o.max_cell_chars)).unwrap_or_default();
                 let (old, new) = match (&c.old, &c.new) {
                     (Some(a), Some(b)) => clip_pair(a, b, o.max_cell_chars),
-                    (a, b) => (
-                        a.as_deref().map(|v| clip(v, 0, o.max_cell_chars)).unwrap_or_default(),
-                        b.as_deref().map(|v| clip(v, 0, o.max_cell_chars)).unwrap_or_default(),
-                    ),
+                    (a, b) => (alone(a), alone(b)),
                 };
                 let note = c.note.as_ref().map(|n| format!("<br>⚠️ <i>{}</i>", esc(n))).unwrap_or_default();
                 let _ = writeln!(out, "| {} | {addr} | {} | {}{note} |", icon(c.kind), tcode(&old), tcode(&new));
@@ -170,7 +158,7 @@ fn render_once(d: &WorkbookDiff, o: &RenderOptions, max_changes: usize) -> Strin
         if !s.styles.is_empty() {
             let _ = writeln!(out, "**Formatting**\n\n| Range | Change |\n|:--|:--|");
             for st in &s.styles {
-                if !take(&mut hidden) {
+                if !budget.take() {
                     continue;
                 }
                 let mut ranges = st.ranges.iter().take(8).map(|r| tcode(r)).collect::<Vec<_>>().join(", ");
@@ -186,14 +174,14 @@ fn render_once(d: &WorkbookDiff, o: &RenderOptions, max_changes: usize) -> Strin
         if !s.layout.is_empty() {
             let _ = writeln!(out, "**Layout**\n");
             for c in &s.layout {
-                if take(&mut hidden) {
+                if budget.take() {
                     let _ = writeln!(out, "{}", change_item(c, o.max_cell_chars));
                 }
             }
             out.push('\n');
         }
-        if hidden > 0 {
-            let _ = writeln!(out, "_… {hidden} more changes not shown. Run `xdiffy` locally for the full diff._\n");
+        if budget.hidden > 0 {
+            let _ = writeln!(out, "_… {} more changes not shown. Run `xdiffy` locally for the full diff._\n", budget.hidden);
         }
         let _ = writeln!(out, "</details>");
     }

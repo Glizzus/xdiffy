@@ -1,20 +1,21 @@
 //! Worksheet XML parser.
+//!
+//! Nearly all of a sheet is its `<sheetData>`: rows of cells. A large one is
+//! cut at row boundaries and its pieces are read side by side.
 
-use super::rows;
 use super::styles::Dxf;
 use super::{Error, SharedStr, unescape_xstr};
-use crate::a1::{Range, parse_cell_bytes};
+use crate::a1::{MAX_ROW, Range, parse_cell_bytes};
 use crate::formula;
 use crate::model::{Cell, ColSpan, RowProps, Rule, Sheet, Value};
-use crate::ooxml::xml::{attr, attr_bool, attr_num, attr_q, fnv};
-use quick_xml::Reader;
-use quick_xml::events::{BytesStart, Event};
+use crate::ooxml::xml::{Reader, Tag, fnv, local};
+use memchr::memmem;
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::Arc;
 
 #[derive(Clone, Copy, PartialEq)]
-pub(super) enum CellType {
+enum CellType {
     Number,
     Shared,
     Str,
@@ -23,65 +24,28 @@ pub(super) enum CellType {
     Error,
 }
 
-#[derive(PartialEq, Clone, Copy)]
-enum Capture {
-    None,
-    V,
-    F,
-    InlineT,
-    CfFormula,
-    DvFormula1,
-    DvFormula2,
-}
+/// Row data is read in parallel, in pieces no smaller than this.
+const CHUNK_BYTES: usize = 1 << 20;
 
-pub(super) struct Pending {
-    pub row: u32,
-    pub col: u32,
-    pub ty: CellType,
-    pub style: u32,
-    pub has_f: bool,
-    pub shared_si: Option<u32>,
-}
-
-impl Pending {
-    /// A cell at the next free position; `attr` then applies its attributes.
-    pub fn new(row: u32, col: u32) -> Self {
-        Pending { row, col, ty: CellType::Number, style: 0, has_f: false, shared_si: None }
-    }
-
-    /// Apply one attribute of a `<c>` element (qualified name, raw value).
-    #[inline]
-    pub fn attr(&mut self, key: &[u8], value: &[u8]) {
-        match key {
-            b"r" => {
-                if let Some((r, c)) = parse_cell_bytes(value) {
-                    self.row = r;
-                    self.col = c;
-                }
-            }
-            b"t" => {
-                self.ty = match value {
-                    b"s" => CellType::Shared,
-                    b"str" | b"d" => CellType::Str,
-                    b"inlineStr" => CellType::Inline,
-                    b"b" => CellType::Bool,
-                    b"e" => CellType::Error,
-                    _ => CellType::Number,
-                }
-            }
-            b"s" => self.style = parse_u32(value),
-            _ => {}
-        }
-    }
-}
+/// Fewer pieces than this and the rows are read in one instead: stitching
+/// them back together has a cost that two or three do not repay.
+const MIN_CHUNKS: usize = 4;
 
 /// Shared formulas seen so far: si -> (master row, master col, text).
-pub(super) type SharedFormulas = HashMap<u32, (u32, u32, String)>;
+type SharedFormulas = HashMap<u32, (u32, u32, String)>;
+
+fn number<T: std::str::FromStr>(value: &[u8]) -> Option<T> {
+    std::str::from_utf8(value).ok()?.trim().parse().ok()
+}
+
+fn truthy(value: &[u8]) -> bool {
+    value == b"1" || value.eq_ignore_ascii_case(b"true")
+}
 
 /// A cell's value from the text of its `<v>` / `<is>` children, plus the
-/// rich-text hash (`inline_rich`: the hashed run properties of an inline string).
+/// rich-text hash (`inline_rich`: that of an inline string).
 #[inline]
-pub(super) fn cell_value(ty: CellType, v: &str, is: &str, inline_rich: Option<&[u8]>, sst: &[SharedStr]) -> (Value, u32) {
+fn cell_value(ty: CellType, v: &str, is: &str, inline_rich: u32, sst: &[SharedStr]) -> (Value, u32) {
     let mut rich = 0u32;
     let value = match ty {
         CellType::Shared => match v.trim().parse::<usize>().ok().and_then(|i| sst.get(i)) {
@@ -99,9 +63,7 @@ pub(super) fn cell_value(ty: CellType, v: &str, is: &str, inline_rich: Option<&[
             }
         }
         CellType::Inline => {
-            if let Some(bytes) = inline_rich {
-                rich = (fnv(bytes) as u32).max(1);
-            }
+            rich = inline_rich;
             if is.is_empty() { Value::Empty } else { Value::Text(Arc::from(unescape_xstr(is).as_ref())) }
         }
         CellType::Bool => Value::Bool(v.trim() == "1"),
@@ -121,40 +83,268 @@ pub(super) fn cell_value(ty: CellType, v: &str, is: &str, inline_rich: Option<&[
     (value, rich)
 }
 
-/// Row number and properties from a `<row>` element's attributes (looked up by local name).
-#[inline]
-pub(super) fn row_props<'a>(attr: impl Fn(&[u8]) -> Option<Cow<'a, str>>, prev_row: u32) -> (u32, Option<RowProps>) {
-    let num = |name: &[u8]| attr(name);
-    let flag = |name: &[u8]| attr(name).is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
-    let row = num(b"r")
-        .and_then(|v| v.trim().parse::<u32>().ok())
-        .filter(|r| (1..=crate::a1::MAX_ROW).contains(r))
-        .unwrap_or(prev_row.saturating_add(1))
-        .min(crate::a1::MAX_ROW);
-    let hidden = flag(b"hidden");
-    let height = if flag(b"customHeight") { num(b"ht").and_then(|v| v.trim().parse::<f64>().ok()) } else { None };
-    (row, (hidden || height.is_some()).then_some(RowProps { height, hidden }))
-}
-
-fn parse_u32(b: &[u8]) -> u32 {
-    let mut n = 0u32;
-    for &c in b {
-        if c.is_ascii_digit() {
-            n = n.wrapping_mul(10).wrapping_add((c - b'0') as u32);
+/// The text of a string item that was just opened (`<si>`, `<is>`, the
+/// `<text>` of a comment): its runs joined, phonetic guides left out. With it
+/// a hash of the formatting of its runs, 0 when it has none.
+pub(super) fn string_item<'a>(r: &mut Reader<'a>) -> Result<(Cow<'a, str>, u32), String> {
+    let depth = r.depth();
+    let (mut text, mut rich) = (Cow::Borrowed(""), Vec::new());
+    loop {
+        let before = r.at;
+        let Some((e, open)) = r.child(depth)? else { break };
+        match e.local() {
+            b"t" if open => {
+                let piece = r.text()?;
+                if text.is_empty() {
+                    text = piece;
+                } else {
+                    text.to_mut().push_str(&piece);
+                }
+            }
+            b"rPh" if open => r.skip()?,
+            b"rPr" if open => {
+                r.skip()?;
+                rich.extend_from_slice(text.len().to_string().as_bytes());
+                rich.extend_from_slice(r.since(before));
+            }
+            _ => {}
         }
     }
-    n
+    Ok((text, if rich.is_empty() { 0 } else { (fnv(&rich) as u32).max(1) }))
 }
 
-/// Parse a worksheet part into `sheet`.
-///
-/// Nearly all of a sheet is its `<sheetData>`: rows of plain cells. When that
-/// block has the shape every mainstream writer produces, `rows::scan` reads
-/// it directly (several chunks at once if it is large) and only the rest of
-/// the document goes through the general XML parser. Anything out of the
-/// ordinary anywhere, and the general parser reads the whole part instead.
-/// `sheet` must be new: only its name and state survive. `threads` is how
-/// many threads this sheet may keep busy.
+/// The rows of one piece of a sheet.
+#[derive(Default)]
+struct Rows {
+    cells: Vec<Cell>,
+    props: Vec<(u32, RowProps)>,
+    shared: SharedFormulas,
+    /// Cells whose shared formula was not defined earlier in the piece: the
+    /// index of the cell, the formula, and whether the cell stays even if the
+    /// formula is never found.
+    deferred: Vec<(usize, u32, bool)>,
+    /// Cells are in strictly increasing (row, col) order.
+    sorted: bool,
+}
+
+/// Read rows up to the end of `<sheetData>`, or of the input. `first` is
+/// false for a piece that does not know the number of the row before it.
+fn rows(r: &mut Reader, sst: &[SharedStr], first: bool) -> Result<Rows, String> {
+    let mut out = Rows { cells: Vec::with_capacity(r.left() / 16), sorted: true, ..Default::default() };
+    let (mut row, mut next_col, mut last_key) = (first.then_some(0u32), 1u32, (0u32, 0u32));
+    let depth = r.depth();
+    while let Some((e, open)) = r.child(depth)? {
+        match e.local() {
+            b"row" => {
+                let (mut numbered, mut hidden, mut custom, mut height) = (None, false, false, None);
+                for (key, value) in e.attrs() {
+                    match local(key) {
+                        b"r" => numbered = number::<u32>(value).filter(|n| (1..=MAX_ROW).contains(n)),
+                        b"hidden" => hidden = truthy(value),
+                        b"customHeight" => custom = truthy(value),
+                        b"ht" => height = number::<f64>(value),
+                        _ => {}
+                    }
+                }
+                // Without a number of its own the row follows the previous one, which another piece may hold.
+                let n = match (numbered, row) {
+                    (Some(n), _) => n,
+                    (None, Some(previous)) => previous.saturating_add(1).min(MAX_ROW),
+                    (None, None) => return Err("a row without a number".into()),
+                };
+                let height = height.filter(|_| custom);
+                if hidden || height.is_some() {
+                    out.props.push((n, RowProps { height, hidden }));
+                }
+                (row, next_col) = (Some(n), 1);
+            }
+            b"c" => {
+                let (mut at, mut ty, mut style) = ((row.unwrap_or(0), next_col), CellType::Number, 0u32);
+                for (key, value) in e.attrs() {
+                    match key {
+                        b"r" => at = parse_cell_bytes(value).unwrap_or(at),
+                        b"t" => {
+                            ty = match value {
+                                b"s" => CellType::Shared,
+                                b"str" | b"d" => CellType::Str,
+                                b"inlineStr" => CellType::Inline,
+                                b"b" => CellType::Bool,
+                                b"e" => CellType::Error,
+                                _ => CellType::Number,
+                            }
+                        }
+                        b"s" => {
+                            style = value
+                                .iter()
+                                .filter(|c| c.is_ascii_digit())
+                                .fold(0, |n, c| n.wrapping_mul(10).wrapping_add((c - b'0') as u32))
+                        }
+                        _ => {}
+                    }
+                }
+                next_col = at.1 + 1;
+                let (mut v, mut f, mut is) = (Cow::Borrowed(""), None, (Cow::Borrowed(""), 0));
+                let mut shared_si = None;
+                let inside = r.depth();
+                while open && let Some((t, open)) = r.child(inside)? {
+                    match t.local() {
+                        b"v" if open => v = r.text()?,
+                        b"f" => {
+                            if t.attrs().any(|(k, v)| local(k) == b"t" && v == b"shared") {
+                                shared_si = t.num::<u32>(b"si");
+                            }
+                            f = Some(if open { r.text()? } else { Cow::Borrowed("") });
+                        }
+                        b"is" if open => is = string_item(r)?,
+                        _ if open => r.skip()?,
+                        _ => {}
+                    }
+                }
+                let (value, rich) = cell_value(ty, &v, &is.0, is.1, sst);
+                let mut unresolved = None;
+                let formula: Option<Box<str>> = match (f.as_deref(), shared_si) {
+                    (None, _) => None,
+                    (Some(""), Some(si)) => match out.shared.get(&si) {
+                        Some((mr, mc, text)) => Some(formula::shift(text, at.0 as i64 - *mr as i64, at.1 as i64 - *mc as i64).into()),
+                        // In the first piece, an unknown si is simply unknown. Later ones ask the pieces before them.
+                        None => {
+                            unresolved = (!first).then_some(si);
+                            None
+                        }
+                    },
+                    (Some(f), Some(si)) => {
+                        out.shared.insert(si, (at.0, at.1, f.to_string()));
+                        Some(f.into())
+                    }
+                    (Some(f), None) => (!f.is_empty()).then(|| f.into()),
+                };
+                let keep = formula.is_some() || value != Value::Empty || style != 0;
+                if let Some(si) = unresolved {
+                    out.deferred.push((out.cells.len(), si, keep));
+                } else if !keep {
+                    continue;
+                }
+                out.sorted &= at > last_key;
+                last_key = at;
+                out.cells.push(Cell { row: at.0, col: at.1, value, formula, style, rich });
+            }
+            _ => {}
+        }
+    }
+    Ok(out)
+}
+
+/// The rows of `xml[start..end]`, read in at most `max_chunks` pieces of
+/// `chunk_bytes` or more, each starting at a `<row`. `None` when that is not
+/// worth it or does not work out (say, a piece that starts with a row without
+/// a number, or a cut that fell in the middle of something).
+fn rows_in_pieces(
+    xml: &[u8],
+    start: usize,
+    end: usize,
+    prefix: &[u8],
+    sst: &[SharedStr],
+    chunk_bytes: usize,
+    max_chunks: usize,
+) -> Option<Vec<Rows>> {
+    let pieces = ((end - start) / chunk_bytes.max(1)).clamp(1, max_chunks.max(1));
+    if pieces < MIN_CHUNKS {
+        return None;
+    }
+    let needle = [b"<", prefix, b"row"].concat();
+    let mut cuts = vec![start];
+    'cut: for k in 1..pieces {
+        let mut at = start + (end - start) / pieces * k;
+        // The next row start at or after `at`.
+        loop {
+            let Some(found) = memmem::find(&xml[at..end], &needle) else { break 'cut };
+            at += found;
+            if matches!(xml[at + needle.len()], b' ' | b'\t' | b'\r' | b'\n' | b'>' | b'/') {
+                break;
+            }
+            at += 1;
+        }
+        if at > *cuts.last()? {
+            cuts.push(at);
+        }
+    }
+    cuts.push(end);
+    std::thread::scope(|scope| {
+        let piece = |k: usize| rows(&mut Reader::new(&xml[cuts[k]..cuts[k + 1]]), sst, k == 0).ok();
+        let handles: Vec<_> = (1..cuts.len() - 1).map(|k| scope.spawn(move || piece(k))).collect();
+        let head = piece(0);
+        let rest: Option<Vec<Rows>> = handles.into_iter().map(|h| h.join().ok().flatten()).collect();
+        Some(std::iter::once(head?).chain(rest?).collect())
+    })
+}
+
+/// Read the rows of the `<sheetData>` element `e`, which was just opened, into `sheet`.
+fn sheet_data(
+    r: &mut Reader,
+    xml: &[u8],
+    e: &Tag,
+    sst: &[SharedStr],
+    sheet: &mut Sheet,
+    chunk_bytes: usize,
+    max_chunks: usize,
+) -> Result<(), String> {
+    let (start, prefix) = (r.at, &e.name[..e.name.len() - e.local().len()]);
+    // Where the rows seem to end: the reading decides whether they do.
+    let end = if xml.len() - start > chunk_bytes.saturating_mul(2) { memmem::rfind(xml, &[b"</", e.name, b">"].concat()) } else { None };
+    let pieces = match end
+        .filter(|end| *end > start)
+        .and_then(|end| Some((end, rows_in_pieces(xml, start, end, prefix, sst, chunk_bytes, max_chunks)?)))
+    {
+        Some((end, pieces)) => {
+            r.at = end;
+            pieces
+        }
+        None => vec![rows(r, sst, true)?],
+    };
+    let single = pieces.len() == 1;
+    let mut sorted = true;
+    let mut shared = SharedFormulas::new();
+    if !single {
+        sheet.cells.reserve_exact(pieces.iter().map(|p| p.cells.len()).sum());
+    }
+    for mut piece in pieces {
+        // Shared formulas whose master sits in an earlier piece.
+        let mut dropped = false;
+        for &(index, si, keep) in &piece.deferred {
+            let cell = &mut piece.cells[index];
+            if let Some((mr, mc, text)) = shared.get(&si) {
+                cell.formula = Some(formula::shift(text, cell.row as i64 - *mr as i64, cell.col as i64 - *mc as i64).into());
+            } else if !keep {
+                // Mark for removal: such a cell holds nothing.
+                cell.row = 0;
+                dropped = true;
+            }
+        }
+        if dropped {
+            piece.cells.retain(|c| c.row != 0);
+            piece.sorted = piece.cells.is_sorted_by(|x, y| (x.row, x.col) < (y.row, y.col));
+        }
+        shared.extend(piece.shared);
+        sorted &= piece.sorted
+            && match (sheet.cells.last(), piece.cells.first()) {
+                (Some(x), Some(y)) => (x.row, x.col) < (y.row, y.col),
+                _ => true,
+            };
+        sheet.rows.extend(piece.props);
+        if single {
+            sheet.cells = piece.cells;
+        } else {
+            sheet.cells.append(&mut piece.cells);
+        }
+    }
+    if !sorted {
+        sheet.cells.sort_by_key(|c| (c.row, c.col));
+        sheet.cells.dedup_by_key(|c| (c.row, c.col));
+    }
+    Ok(())
+}
+
+/// Parse a worksheet part into `sheet`. `threads` is how many threads this sheet may keep busy.
 pub fn parse(
     xml: &[u8],
     sst: &[SharedStr],
@@ -163,10 +353,10 @@ pub fn parse(
     sheet: &mut Sheet,
     threads: usize,
 ) -> Result<(), Error> {
-    parse_chunked(xml, sst, dxfs, links, sheet, rows::CHUNK_BYTES, threads)
+    Ok(parse_chunked(xml, sst, dxfs, links, sheet, CHUNK_BYTES, threads)?)
 }
 
-pub(super) fn parse_chunked(
+fn parse_chunked(
     xml: &[u8],
     sst: &[SharedStr],
     dxfs: &[Dxf],
@@ -174,273 +364,55 @@ pub(super) fn parse_chunked(
     sheet: &mut Sheet,
     chunk_bytes: usize,
     max_chunks: usize,
-) -> Result<(), Error> {
-    let Some(found) = rows::scan(xml, sst, chunk_bytes, max_chunks) else {
-        return parse_general(xml, sst, dxfs, links, sheet);
-    };
-    // The document with its rows cut out is still a complete worksheet.
-    let mut rest = Vec::with_capacity(found.start + xml.len() - found.end);
-    rest.extend_from_slice(&xml[..found.start]);
-    rest.extend_from_slice(&xml[found.end..]);
-    let blank =
-        |sheet: &mut Sheet| Sheet { name: std::mem::take(&mut sheet.name), state: std::mem::take(&mut sheet.state), ..Default::default() };
-    *sheet = blank(sheet);
-    // Cells or row properties outside <sheetData> would interleave with the scanned ones.
-    if parse_general(&rest, sst, dxfs, links, sheet).is_ok() && sheet.cells.is_empty() && sheet.rows.is_empty() {
-        sheet.cells = found.cells;
-        sheet.rows = found.rows;
-        return Ok(());
-    }
-    *sheet = blank(sheet);
-    parse_general(xml, sst, dxfs, links, sheet)
-}
-
-pub(super) fn parse_general(
-    xml: &[u8],
-    sst: &[SharedStr],
-    dxfs: &[Dxf],
-    links: &[(String, String)],
-    sheet: &mut Sheet,
-) -> Result<(), Error> {
-    let mut reader = Reader::from_reader(xml);
-    let mut cells: Vec<Cell> = Vec::new();
-    let mut sorted = true;
-    let mut last_key = (0u32, 0u32);
-
-    let mut cur_row = 0u32;
-    let mut next_col = 1u32;
-    let mut pending: Option<Pending> = None;
-    let mut capture = Capture::None;
-    let mut v = String::new();
-    let mut f = String::new();
-    let mut is = String::new();
-    let mut in_rph = false;
-    let mut inline_rich = false;
-    let mut in_rpr = false;
-    let mut rich_bytes: Vec<u8> = Vec::new();
-    let mut depth = 0i32;
-    let mut in_cf_rule = false;
-    let mut cf_extra = String::new();
-    let mut shared = SharedFormulas::new();
-
-    // conditional formatting / validation builders
+) -> Result<(), String> {
+    let mut r = Reader::new(xml);
     let mut cf_sqref = String::new();
-    let mut cf_rule = String::new();
-    let mut cf_formulas: Vec<String> = Vec::new();
-    let mut cf_dxf: Option<usize> = None;
-    let mut dv: Option<(String, String)> = None; // (sqref, head)
-    let mut dv_f = (String::new(), String::new());
-    let mut text = String::new();
-
-    macro_rules! finish_cell {
-        () => {
-            if let Some(p) = pending.take() {
-                let (value, rich) = cell_value(p.ty, &v, &is, inline_rich.then_some(&rich_bytes[..]), sst);
-                let formula: Option<Box<str>> = if p.has_f {
-                    if let Some(si) = p.shared_si {
-                        if f.is_empty() {
-                            shared.get(&si).map(|(mr, mc, text)| {
-                                formula::shift(text, p.row as i64 - *mr as i64, p.col as i64 - *mc as i64).into_boxed_str()
-                            })
-                        } else {
-                            shared.insert(si, (p.row, p.col, f.clone()));
-                            Some(f.as_str().into())
-                        }
-                    } else if f.is_empty() {
-                        None
-                    } else {
-                        Some(f.as_str().into())
-                    }
-                } else {
-                    None
-                };
-                if formula.is_some() || value != Value::Empty || p.style != 0 {
-                    let key = (p.row, p.col);
-                    if key <= last_key {
-                        sorted = false;
-                    }
-                    last_key = key;
-                    cells.push(Cell { row: p.row, col: p.col, value, formula, style: p.style, rich });
-                }
-                v.clear();
-                f.clear();
-                is.clear();
-                inline_rich = false;
-                rich_bytes.clear();
-            }
-        };
-    }
-
-    let start_cell = |e: &BytesStart, cur_row: u32, next_col: &mut u32| -> Pending {
-        let mut p = Pending::new(cur_row, *next_col);
-        for a in e.attributes().with_checks(false).flatten() {
-            p.attr(a.key.as_ref(), &a.value);
-        }
-        *next_col = p.col + 1;
-        p
-    };
-
-    loop {
-        let ev = match reader.read_event() {
-            Ok(ev) => ev,
-            Err(e) => return Err(format!("XML error at byte {}: {e}", reader.buffer_position()).into()),
-        };
-        match ev {
-            Event::Start(e) => {
-                depth += 1;
-                match e.local_name().as_ref() {
-                    _ if in_rpr => rich_bytes.extend_from_slice(&e),
-                    b"cfvo" | b"color" if in_cf_rule => cf_detail(&e, &mut cf_extra),
-                    b"colorScale" | b"dataBar" | b"iconSet" if in_cf_rule => {
-                        if let Some(set) = attr(&e, b"iconSet") {
-                            cf_extra.push_str(&format!(" {set}"));
-                        }
-                    }
-                    b"c" => pending = Some(start_cell(&e, cur_row, &mut next_col)),
-                    b"v" if pending.is_some() => capture = Capture::V,
-                    b"f" if pending.is_some() => {
-                        capture = Capture::F;
-                        if let Some(p) = pending.as_mut() {
-                            p.has_f = true;
-                            if attr(&e, b"t").as_deref() == Some("shared") {
-                                p.shared_si = attr_num(&e, b"si");
+    while let Some((e, open)) = r.child(0)? {
+        let inside = r.depth();
+        match e.local() {
+            b"sheetData" if open => sheet_data(&mut r, xml, &e, sst, sheet, chunk_bytes, max_chunks)?,
+            b"conditionalFormatting" => cf_sqref = e.attr(b"sqref").unwrap_or_default(),
+            b"cfRule" => {
+                let (mut formulas, mut extra) = (Vec::new(), String::new());
+                while open && let Some((t, open)) = r.child(inside)? {
+                    match t.local() {
+                        b"formula" if open => formulas.push(r.text()?.into_owned()),
+                        b"cfvo" | b"color" => cf_detail(&t, &mut extra),
+                        b"colorScale" | b"dataBar" | b"iconSet" => {
+                            if let Some(set) = t.attr(b"iconSet") {
+                                extra.push_str(&format!(" {set}"));
                             }
                         }
+                        _ => {}
                     }
-                    b"t" if pending.is_some() && !in_rph => capture = Capture::InlineT,
-                    b"rPh" => in_rph = true,
-                    b"rPr" if pending.is_some() => {
-                        inline_rich = true;
-                        in_rpr = true;
-                        rich_bytes.extend_from_slice(is.len().to_string().as_bytes());
-                    }
-                    b"row" => row_start(&e, sheet, &mut cur_row, &mut next_col),
-                    b"conditionalFormatting" => cf_sqref = attr(&e, b"sqref").unwrap_or_default(),
-                    b"cfRule" => {
-                        cf_rule = cf_head(&e);
-                        in_cf_rule = true;
-                        cf_extra.clear();
-                        cf_dxf = attr_num(&e, b"dxfId");
-                        cf_formulas.clear();
-                    }
-                    b"formula" => {
-                        capture = Capture::CfFormula;
-                        text.clear();
-                    }
-                    b"dataValidation" => {
-                        dv = Some((attr(&e, b"sqref").unwrap_or_default(), dv_head(&e)));
-                        dv_f = Default::default();
-                    }
-                    b"formula1" => {
-                        capture = Capture::DvFormula1;
-                        text.clear();
-                    }
-                    b"formula2" => {
-                        capture = Capture::DvFormula2;
-                        text.clear();
-                    }
-                    other => simple_element(other, &e, sheet, links),
                 }
+                // Everything after the formulas: scale/bar/icon details and the applied format.
+                if let Some(d) = e.num::<usize>(b"dxfId").and_then(|i| dxfs.get(i)) {
+                    extra.push_str(" → ");
+                    extra.push_str(&d.describe());
+                }
+                sheet.cond_formats.push(Rule { sqref: cf_sqref.clone(), head: cf_head(&e), formulas, tail: extra });
             }
-            Event::Empty(e) => match e.local_name().as_ref() {
-                _ if in_rpr => rich_bytes.extend_from_slice(&e),
-                b"cfvo" | b"color" if in_cf_rule => cf_detail(&e, &mut cf_extra),
-                b"c" => {
-                    pending = Some(start_cell(&e, cur_row, &mut next_col));
-                    finish_cell!();
-                }
-                b"f" => {
-                    if let Some(p) = pending.as_mut() {
-                        p.has_f = true;
-                        if attr(&e, b"t").as_deref() == Some("shared") {
-                            p.shared_si = attr_num(&e, b"si");
-                        }
+            b"dataValidation" => {
+                let mut formulas = [String::new(), String::new()];
+                while open && let Some((t, open)) = r.child(inside)? {
+                    match t.local() {
+                        b"formula1" if open => formulas[0] = r.text()?.into_owned(),
+                        b"formula2" if open => formulas[1] = r.text()?.into_owned(),
+                        _ => {}
                     }
                 }
-                b"row" => row_start(&e, sheet, &mut cur_row, &mut next_col),
-                b"cfRule" => {
-                    let tail = cf_tail("", attr_num(&e, b"dxfId"), dxfs);
-                    sheet.cond_formats.push(Rule { sqref: cf_sqref.clone(), head: cf_head(&e), formulas: vec![], tail });
-                }
-                b"dataValidation" => {
-                    sheet.validations.push(Rule { sqref: attr(&e, b"sqref").unwrap_or_default(), head: dv_head(&e), ..Default::default() });
-                }
-                other => simple_element(other, &e, sheet, links),
-            },
-            Event::Text(t) if capture != Capture::None => {
-                let s = match t.unescape() {
-                    Ok(s) => s,
-                    Err(_) => String::from_utf8_lossy(&t).into_owned().into(),
-                };
-                match capture {
-                    Capture::V => v.push_str(&s),
-                    Capture::F => f.push_str(&s),
-                    Capture::InlineT => is.push_str(&s),
-                    _ => text.push_str(&s),
-                }
+                let formulas = formulas.into_iter().filter(|f| !f.is_empty()).collect();
+                sheet.validations.push(Rule {
+                    sqref: e.attr(b"sqref").unwrap_or_default(),
+                    head: dv_head(&e),
+                    formulas,
+                    tail: String::new(),
+                });
             }
-            Event::CData(t) if capture != Capture::None => {
-                let s = String::from_utf8_lossy(&t);
-                match capture {
-                    Capture::V => v.push_str(&s),
-                    Capture::F => f.push_str(&s),
-                    Capture::InlineT => is.push_str(&s),
-                    _ => text.push_str(&s),
-                }
-            }
-            Event::End(e) => {
-                depth -= 1;
-                match e.local_name().as_ref() {
-                    b"rPr" => in_rpr = false,
-                    b"c" => finish_cell!(),
-                    b"v" | b"f" | b"t" => capture = Capture::None,
-                    b"rPh" => in_rph = false,
-                    b"formula" => {
-                        cf_formulas.push(std::mem::take(&mut text));
-                        capture = Capture::None;
-                    }
-                    b"cfRule" => {
-                        in_cf_rule = false;
-                        let tail = cf_tail(&cf_extra, cf_dxf, dxfs);
-                        sheet.cond_formats.push(Rule {
-                            sqref: cf_sqref.clone(),
-                            head: std::mem::take(&mut cf_rule),
-                            formulas: std::mem::take(&mut cf_formulas),
-                            tail,
-                        });
-                    }
-                    b"formula1" => {
-                        dv_f.0 = std::mem::take(&mut text);
-                        capture = Capture::None;
-                    }
-                    b"formula2" => {
-                        dv_f.1 = std::mem::take(&mut text);
-                        capture = Capture::None;
-                    }
-                    b"dataValidation" => {
-                        if let Some((sqref, head)) = dv.take() {
-                            let (f1, f2) = std::mem::take(&mut dv_f);
-                            let formulas = [f1, f2].into_iter().filter(|f| !f.is_empty()).collect();
-                            sheet.validations.push(Rule { sqref, head, formulas, tail: String::new() });
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            Event::Eof => {
-                if depth != 0 {
-                    return Err("sheet XML is truncated or malformed (unclosed elements)".into());
-                }
-                break;
-            }
-            _ => {}
+            other => simple_element(other, &e, sheet, links),
         }
     }
-    if !sorted {
-        cells.sort_by_key(|c| (c.row, c.col));
-        cells.dedup_by_key(|c| (c.row, c.col));
-    }
-    sheet.cells = cells;
     sheet.merges.sort();
     sheet.cond_formats.sort();
     sheet.validations.sort();
@@ -448,19 +420,10 @@ pub(super) fn parse_general(
     Ok(())
 }
 
-fn row_start(e: &BytesStart, sheet: &mut Sheet, cur_row: &mut u32, next_col: &mut u32) {
-    let (row, props) = row_props(|name| attr(e, name).map(Cow::Owned), *cur_row);
-    *cur_row = row;
-    *next_col = 1;
-    if let Some(props) = props {
-        sheet.rows.insert(row, props);
-    }
-}
-
-fn cf_head(e: &BytesStart) -> String {
-    let mut s = attr(e, b"type").unwrap_or_default();
+fn cf_head(e: &Tag) -> String {
+    let mut s = e.attr(b"type").unwrap_or_default();
     for key in [&b"operator"[..], b"text", b"timePeriod", b"rank", b"percent", b"bottom", b"aboveAverage"] {
-        if let Some(v) = attr(e, key) {
+        if let Some(v) = e.attr(key) {
             if key == b"operator" || key == b"text" || key == b"timePeriod" {
                 s.push_str(&format!(" {v}"));
             } else {
@@ -471,35 +434,25 @@ fn cf_head(e: &BytesStart) -> String {
     s
 }
 
-/// Everything after the formulas: scale/bar/icon details and the applied format.
-fn cf_tail(extra: &str, dxf: Option<usize>, dxfs: &[Dxf]) -> String {
-    let mut s = extra.to_string();
-    if let Some(d) = dxf.and_then(|i| dxfs.get(i)) {
-        s.push_str(" → ");
-        s.push_str(&d.describe());
-    }
-    s
-}
-
 /// Thresholds and colours of colour scales, data bars and icon sets.
-fn cf_detail(e: &BytesStart, out: &mut String) {
-    if e.local_name().as_ref() == b"cfvo" {
+fn cf_detail(e: &Tag, out: &mut String) {
+    if e.local() == b"cfvo" {
         out.push(' ');
-        out.push_str(&attr(e, b"type").unwrap_or_default());
-        if let Some(v) = attr(e, b"val") {
+        out.push_str(&e.attr(b"type").unwrap_or_default());
+        if let Some(v) = e.attr(b"val") {
             out.push(':');
             out.push_str(&v);
         }
-    } else if let Some(rgb) = attr(e, b"rgb") {
+    } else if let Some(rgb) = e.attr(b"rgb") {
         out.push_str(&format!(" #{}", if rgb.len() == 8 { &rgb[2..] } else { &rgb }));
-    } else if let Some(t) = attr(e, b"theme") {
+    } else if let Some(t) = e.attr(b"theme") {
         out.push_str(&format!(" theme{t}"));
     }
 }
 
-fn dv_head(e: &BytesStart) -> String {
-    let mut s = attr(e, b"type").unwrap_or_else(|| "any".into());
-    if let Some(op) = attr(e, b"operator") {
+fn dv_head(e: &Tag) -> String {
+    let mut s = e.attr(b"type").unwrap_or_else(|| "any".into());
+    if let Some(op) = e.attr(b"operator") {
         s.push(' ');
         s.push_str(&op);
     }
@@ -507,14 +460,14 @@ fn dv_head(e: &BytesStart) -> String {
 }
 
 /// Elements whose attributes alone carry the information.
-fn simple_element(name: &[u8], e: &BytesStart, sheet: &mut Sheet, links: &[(String, String)]) {
+fn simple_element(name: &[u8], e: &Tag, sheet: &mut Sheet, links: &[(String, String)]) {
     match name {
         b"col" => {
-            let min = attr_num(e, b"min").unwrap_or(1);
-            let max = attr_num(e, b"max").unwrap_or(min);
-            let hidden = attr_bool(e, b"hidden").unwrap_or(false);
-            let width = attr_num::<f64>(e, b"width");
-            let custom = attr_bool(e, b"customWidth").unwrap_or(false);
+            let min = e.num(b"min").unwrap_or(1);
+            let max = e.num(b"max").unwrap_or(min);
+            let hidden = e.flag(b"hidden").unwrap_or(false);
+            let width = e.num::<f64>(b"width");
+            let custom = e.flag(b"customWidth").unwrap_or(false);
             // Non-custom widths are auto-computed defaults; treat as unset.
             let width = if custom { width } else { None };
             if hidden || width.is_some() {
@@ -522,38 +475,38 @@ fn simple_element(name: &[u8], e: &BytesStart, sheet: &mut Sheet, links: &[(Stri
             }
         }
         b"mergeCell" => {
-            if let Some(r) = attr(e, b"ref").and_then(|r| Range::parse(&r)) {
+            if let Some(r) = e.attr(b"ref").and_then(|r| Range::parse(&r)) {
                 sheet.merges.push(r);
             }
         }
         b"pane" => {
-            if attr(e, b"state").is_some_and(|s| s.starts_with("frozen")) {
-                sheet.freeze = attr(e, b"topLeftCell");
+            if e.attr(b"state").is_some_and(|s| s.starts_with("frozen")) {
+                sheet.freeze = e.attr(b"topLeftCell");
             }
         }
         b"tabColor" => {
-            sheet.tab_color = attr(e, b"rgb").map(|c| format!("#{}", if c.len() == 8 { &c[2..] } else { &c }));
+            sheet.tab_color = e.attr(b"rgb").map(|c| format!("#{}", if c.len() == 8 { &c[2..] } else { &c }));
             if sheet.tab_color.is_none() {
                 sheet.tab_color =
-                    attr(e, b"theme").map(|t| format!("theme{t}")).or_else(|| attr(e, b"indexed").map(|t| format!("indexed{t}")));
+                    e.attr(b"theme").map(|t| format!("theme{t}")).or_else(|| e.attr(b"indexed").map(|t| format!("indexed{t}")));
             }
         }
         b"hyperlink" => {
-            let Some(range) = attr(e, b"ref").and_then(|r| Range::parse(&r)) else { return };
-            let rid = attr_q(e, b"r:id");
+            let Some(range) = e.attr(b"ref").and_then(|r| Range::parse(&r)) else { return };
+            let rid = e.attr_q(b"r:id");
             let mut target = rid.and_then(|id| links.iter().find(|(i, _)| *i == id)).map(|(_, t)| t.clone()).unwrap_or_default();
-            if let Some(loc) = attr(e, b"location") {
+            if let Some(loc) = e.attr(b"location") {
                 target.push('#');
                 target.push_str(&loc);
             }
             sheet.hyperlinks.push((range, target));
         }
-        b"autoFilter" => sheet.auto_filter = attr(e, b"ref").and_then(|r| Range::parse(&r)),
-        b"sheetProtection" => sheet.protected = attr_bool(e, b"sheet").unwrap_or(false),
+        b"autoFilter" => sheet.auto_filter = e.attr(b"ref").and_then(|r| Range::parse(&r)),
+        b"sheetProtection" => sheet.protected = e.flag(b"sheet").unwrap_or(false),
         b"pageSetup" => {
             let mut parts = Vec::new();
             for key in [&b"orientation"[..], b"paperSize", b"scale", b"fitToWidth", b"fitToHeight"] {
-                if let Some(v) = attr(e, key)
+                if let Some(v) = e.attr(key)
                     && !(key == b"orientation" && v == "default")
                 {
                     parts.push(format!("{}={v}", String::from_utf8_lossy(key)));
@@ -617,5 +570,34 @@ mod tests {
         assert_eq!(sheet.rows[&3].height, Some(30.0));
         assert_eq!(sheet.merges[0].to_string(), "A7:C7");
         assert_eq!((sheet.validations[0].sqref.as_str(), sheet.validations[0].describe().as_str()), ("A1:A3", "list \"a,b\""));
+    }
+
+    /// Reading the rows in pieces must give what reading them in one gives.
+    #[test]
+    fn rows_read_in_pieces_are_the_same_rows() {
+        let row = |r: u32, f: &str| {
+            format!(r#"<row r="{r}"><c r="A{r}" t="inlineStr"><is><t>k{r}</t></is></c><c r="B{r}"><v>{r}</v></c><c r="C{r}">{f}</c></row>"#)
+        };
+        let mut xml =
+            String::from(r#"<worksheet><sheetData><row r="1"><c r="C1"><f t="shared" si="0" ref="C1:C400">A1&amp;B1</f></c></row>"#);
+        (2..=400).for_each(|r| xml += &row(r, r#"<f t="shared" si="0"/>"#));
+        // Out of order, a master formula late in the sheet, and a cell that follows an unknown one.
+        xml += &row(900, r#"<f t="shared" si="1">B900</f>"#);
+        xml += &row(901, r#"<f t="shared" si="1"/>"#);
+        xml += &row(500, r#"<f t="shared" si="7"/>"#);
+        xml += "</sheetData></worksheet>";
+        let read = |chunk_bytes: usize| {
+            let mut sheet = Sheet::default();
+            parse_chunked(xml.as_bytes(), &[], &[], &[], &mut sheet, chunk_bytes, 7).unwrap();
+            format!("{sheet:?}")
+        };
+        let whole = read(usize::MAX);
+        assert!(whole.contains("A400&B400") && whole.contains("B901"));
+        assert!(read(1000) == whole && read(0) == whole);
+        // A piece that cannot tell its row numbers is no reason to fail.
+        let unnumbered = xml.replace(r#"<row r="300">"#, "<row>");
+        let mut sheet = Sheet::default();
+        parse_chunked(unnumbered.as_bytes(), &[], &[], &[], &mut sheet, 1000, 7).unwrap();
+        assert_eq!(format!("{sheet:?}"), whole);
     }
 }

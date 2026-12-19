@@ -3,66 +3,46 @@
 
 use super::show::ShowOptions;
 use super::{RenderOptions, clip};
-use crate::diff::doc::{DocChange, DocDiff, DocKind, DocSummary, Hunk, Item};
-use crate::doc_model::{Block, CharFmt, Document, List, ParaFmt, Paragraph, Tracked};
+use crate::diff::doc::{DocChange, DocDiff, DocKind, DocSummary, Item, Prop};
+use crate::doc_model::{Block, Cell, Document, Fmt, List, Paragraph, StyleDef, Tracked, plural};
 use crate::model::quote;
 use crate::textdiff::{Op, Segment};
 use serde_json::{Value as J, json};
 use std::fmt::Write;
 
 fn tracked(t: &Tracked) -> String {
-    let mut parts = Vec::new();
-    for (n, one, many) in [
-        (t.insertions, "insertion", "insertions"),
-        (t.deletions, "deletion", "deletions"),
-        (t.moves, "move", "moves"),
-        (t.formatting, "formatting change", "formatting changes"),
-    ] {
-        if n > 0 {
-            parts.push(format!("{n} {}", if n == 1 { one } else { many }));
-        }
-    }
+    let kinds = [(t.insertions, "insertion"), (t.deletions, "deletion"), (t.moves, "move"), (t.formatting, "formatting change")];
+    let parts: Vec<String> = kinds.iter().filter(|(n, _)| *n > 0).map(|(n, what)| plural(*n, what)).collect();
     if parts.is_empty() { "0".into() } else { format!("{} ({})", t.total(), parts.join(", ")) }
 }
 
 /// One-line human summary, e.g. `paragraphs: 2 changed, 1 added · formatting: 1 change`.
 pub fn summary_line(s: &DocSummary) -> String {
     let mut parts: Vec<String> = Vec::new();
-    let listed = |label: &str, counts: &[(usize, &str)], parts: &mut Vec<String>| {
-        let v: Vec<String> = counts.iter().filter(|(n, _)| *n > 0).map(|(n, w)| format!("{n} {w}")).collect();
+    // The counts under a label that are not zero: `2 changed, 1 added`, or `+2 -1` when signed.
+    let mut group = |label: &str, signed: bool, counts: &[(usize, &str)]| {
+        let one = |(n, word): &(usize, &str)| if signed { format!("{word}{n}") } else { format!("{n} {word}") };
+        let v: Vec<String> = counts.iter().filter(|(n, _)| *n > 0).map(one).collect();
         if !v.is_empty() {
-            parts.push(format!("{label}: {}", v.join(", ")));
+            parts.push(format!("{label}: {}", v.join(if signed { " " } else { ", " })));
         }
     };
-    let signed = |label: &str, plus: usize, minus: usize, parts: &mut Vec<String>| {
-        let v: Vec<String> = [(plus, '+'), (minus, '-')].iter().filter(|(n, _)| *n > 0).map(|(n, sign)| format!("{sign}{n}")).collect();
-        if !v.is_empty() {
-            parts.push(format!("{label}: {}", v.join(" ")));
-        }
-    };
-    let counted = |label: &str, n: usize, parts: &mut Vec<String>| {
-        if n > 0 {
-            parts.push(format!("{label}: {n} change{}", if n == 1 { "" } else { "s" }));
-        }
-    };
-    listed(
-        "paragraphs",
-        &[
-            (s.paragraphs_changed, "changed"),
-            (s.paragraphs_added, "added"),
-            (s.paragraphs_removed, "removed"),
-            (s.paragraphs_moved, "moved"),
-        ],
-        &mut parts,
-    );
-    listed("tables", &[(s.tables_added, "added"), (s.tables_removed, "removed"), (s.tables_moved, "moved")], &mut parts);
-    listed("table cells", &[(s.cells_changed, "changed")], &mut parts);
-    signed("table rows", s.rows_added, s.rows_removed, &mut parts);
-    signed("table columns", s.columns_added, s.columns_removed, &mut parts);
-    listed("images", &[(s.images_changed, "changed"), (s.images_added, "added"), (s.images_removed, "removed")], &mut parts);
-    counted("formatting", s.format_changes, &mut parts);
-    counted("styles", s.style_changes, &mut parts);
-    counted("page setup", s.page_changes, &mut parts);
+    let changes = |n: usize| (n, if n == 1 { "change" } else { "changes" });
+    let paragraphs = [
+        (s.paragraphs_changed, "changed"),
+        (s.paragraphs_added, "added"),
+        (s.paragraphs_removed, "removed"),
+        (s.paragraphs_moved, "moved"),
+    ];
+    group("paragraphs", false, &paragraphs);
+    group("tables", false, &[(s.tables_added, "added"), (s.tables_removed, "removed"), (s.tables_moved, "moved")]);
+    group("table cells", false, &[(s.cells_changed, "changed")]);
+    group("table rows", true, &[(s.rows_added, "+"), (s.rows_removed, "-")]);
+    group("table columns", true, &[(s.columns_added, "+"), (s.columns_removed, "-")]);
+    group("images", false, &[(s.images_changed, "changed"), (s.images_added, "added"), (s.images_removed, "removed")]);
+    group("formatting", false, &[changes(s.format_changes)]);
+    group("styles", false, &[changes(s.style_changes)]);
+    group("page setup", false, &[changes(s.page_changes)]);
     if parts.is_empty() {
         parts.push("no differences".into());
     }
@@ -125,58 +105,46 @@ fn inline(segments: &[Segment], max: usize, wrap: &dyn Fn(Op, &str) -> String) -
     out
 }
 
-fn props(c: &DocChange) -> String {
-    c.props
-        .iter()
-        .map(|p| if c.item == Item::Page { format!("{} → {}", p.old, p.new) } else { format!("{} {} → {}", p.prop, p.old, p.new) })
-        .collect::<Vec<_>>()
-        .join("; ")
-}
-
-fn marker(k: DocKind) -> &'static str {
-    match k {
-        DocKind::Added => "+",
-        DocKind::Removed => "-",
-        DocKind::Modified | DocKind::Format => "~",
-        DocKind::Moved => ">",
-    }
-}
-
-struct Pen {
-    on: bool,
-}
-
-impl Pen {
-    fn paint(&self, code: &str, s: &str) -> String {
-        if self.on { format!("\x1b[{code}m{s}\x1b[0m") } else { s.to_string() }
-    }
-}
-
-fn change_text(pen: &Pen, c: &DocChange, max: usize) -> String {
-    let code = match c.kind {
-        DocKind::Added => "32",
-        DocKind::Removed => "31",
-        DocKind::Modified | DocKind::Format => "33",
-        DocKind::Moved => "36",
+/// The properties a change lists, each value put through `value`.
+fn props(c: &DocChange, value: &dyn Fn(&str) -> String) -> String {
+    let one = |p: &Prop| {
+        let change = format!("{} → {}", value(&p.old), value(&p.new));
+        // A page setting is named by its address already.
+        if c.item == Item::Page { change } else { format!("{} {change}", p.prop) }
     };
-    let m = marker(c.kind);
-    let was = || c.old_addr.as_deref().unwrap_or("?");
+    c.props.iter().map(one).collect::<Vec<_>>().join("; ")
+}
+
+/// How a kind of change is marked: in text, the colour of that, and in Markdown.
+fn marks(k: DocKind) -> (&'static str, &'static str, &'static str) {
+    match k {
+        DocKind::Added => ("+", "32", "➕"),
+        DocKind::Removed => ("-", "31", "➖"),
+        DocKind::Modified => ("~", "33", "✏️"),
+        DocKind::Moved => (">", "36", "🔀"),
+        DocKind::Format => ("~", "33", "🎨"),
+    }
+}
+
+fn paint(color: bool, code: &str, s: &str) -> String {
+    if color { format!("\x1b[{code}m{s}\x1b[0m") } else { s.to_string() }
+}
+
+fn change_text(color: bool, c: &DocChange, max: usize) -> String {
+    let (m, code, _) = marks(c.kind);
     match c.kind {
-        DocKind::Format => {
-            let what = c.quote.as_ref().map(|q| format!(" {}", quote(q))).unwrap_or_default();
-            pen.paint(code, &format!("{m} format {}{what}: {}", c.addr, props(c)))
-        }
         DocKind::Modified if !c.segments.is_empty() => {
             let body = inline(&c.segments, max, &|op, text| match op {
                 Op::Equal => flat(text),
-                Op::Delete => pen.paint("31", &format!("[-{}-]", flat(text))),
-                Op::Insert => pen.paint("32", &format!("{{+{}+}}", flat(text))),
+                Op::Delete => paint(color, "31", &format!("[-{}-]", flat(text))),
+                Op::Insert => paint(color, "32", &format!("{{+{}+}}", flat(text))),
             });
-            format!("{} {body}", pen.paint(code, &format!("{m} {}:", c.addr)))
+            format!("{} {body}", paint(color, code, &format!("{m} {}:", c.addr)))
         }
-        DocKind::Modified => {
+        DocKind::Modified | DocKind::Format => {
+            let format = if c.kind == DocKind::Format { "format " } else { "" };
             let what = c.quote.as_ref().map(|q| format!(" {}", quote(q))).unwrap_or_default();
-            pen.paint(code, &format!("{m} {}{what}: {}", c.addr, props(c)))
+            paint(color, code, &format!("{m} {format}{}{what}: {}", c.addr, props(c, &str::to_string)))
         }
         _ => {
             let text = c.text.as_deref().unwrap_or("");
@@ -188,35 +156,35 @@ fn change_text(pen: &Pen, c: &DocChange, max: usize) -> String {
             } else {
                 clip(&flat(text), 0, max)
             };
-            let from = if c.kind == DocKind::Moved { format!(" (moved from {})", was()) } else { String::new() };
+            let from =
+                if c.kind == DocKind::Moved { format!(" (moved from {})", c.old_addr.as_deref().unwrap_or("?")) } else { String::new() };
             let mut s = format!("{m} {}{from}: {first}", c.addr);
             if c.item == Item::Table {
                 for row in lines {
                     let _ = write!(s, "\n    {}", clip(row, 0, max));
                 }
             }
-            pen.paint(code, &s)
+            paint(color, code, &s)
         }
     }
 }
 
 pub fn text(d: &DocDiff, o: &RenderOptions) -> String {
-    let pen = Pen { on: o.color };
     let mut out = String::new();
-    let _ = writeln!(out, "{}", pen.paint("1", &format!("--- {}", d.old)));
-    let _ = writeln!(out, "{}", pen.paint("1", &format!("+++ {}", d.new)));
+    let _ = writeln!(out, "{}", paint(o.color, "1", &format!("--- {}", d.old)));
+    let _ = writeln!(out, "{}", paint(o.color, "1", &format!("+++ {}", d.new)));
     let _ = writeln!(out, "{}", summary_line(&d.summary));
     if o.stat {
         for h in &d.hunks {
-            let _ = writeln!(out, "  {}: {} change{}", h.title(), h.changes.len(), if h.changes.len() == 1 { "" } else { "s" });
+            let _ = writeln!(out, "  {}: {}", h.title(), plural(h.changes.len(), "change"));
         }
         return out;
     }
     for h in &d.hunks {
-        let _ = writeln!(out, "\n{}", pen.paint("1;36", &format!("@@ {} @@", h.title())));
+        let _ = writeln!(out, "\n{}", paint(o.color, "1;36", &format!("@@ {} @@", h.title())));
         let shown = if o.max_changes == 0 { h.changes.len() } else { o.max_changes.min(h.changes.len()) };
         for c in &h.changes[..shown] {
-            let _ = writeln!(out, "{}", change_text(&pen, c, o.max_cell_chars));
+            let _ = writeln!(out, "{}", change_text(o.color, c, o.max_cell_chars));
         }
         if shown < h.changes.len() {
             let _ = writeln!(out, "  … {} more changes not shown (raise --max-changes)", h.changes.len() - shown);
@@ -267,26 +235,7 @@ fn code(s: &str) -> String {
 }
 
 fn change_markdown(c: &DocChange, max: usize) -> String {
-    let icon = match c.kind {
-        DocKind::Added => "➕",
-        DocKind::Removed => "➖",
-        DocKind::Modified => "✏️",
-        DocKind::Moved => "🔀",
-        DocKind::Format => "🎨",
-    };
-    let listed = || {
-        c.props
-            .iter()
-            .map(|p| {
-                if c.item == Item::Page {
-                    format!("{} → {}", code(&p.old), code(&p.new))
-                } else {
-                    format!("{} {} → {}", p.prop, code(&p.old), code(&p.new))
-                }
-            })
-            .collect::<Vec<_>>()
-            .join("; ")
-    };
+    let listed = || props(c, &code);
     let what = c.quote.as_ref().map(|q| format!(" “{}”", md(q))).unwrap_or_default();
     let body = match c.kind {
         DocKind::Format => format!("formatting{what}: {}", listed()),
@@ -312,31 +261,23 @@ fn change_markdown(c: &DocChange, max: usize) -> String {
             }
         }
     };
-    format!("- {icon} **{}**: {body}", md(&c.addr))
-}
-
-fn hunk_title(h: &Hunk) -> String {
-    let n = h.changes.len();
-    format!("<b>{}</b> — {n} change{}", md(&h.title()), if n == 1 { "" } else { "s" })
-}
-
-fn doc_title(d: &DocDiff) -> String {
-    match (d.old.strip_prefix("a/"), d.new.strip_prefix("b/")) {
-        (Some(a), Some(b)) if a == b => code(a),
-        _ if d.old == d.new => code(&d.new),
-        _ => format!("{} → {}", code(&d.old), code(&d.new)),
-    }
+    format!("- {} **{}**: {body}", marks(c.kind).2, md(&c.addr))
 }
 
 fn markdown_once(d: &DocDiff, o: &RenderOptions, max_changes: usize) -> String {
+    let title = match (d.old.strip_prefix("a/"), d.new.strip_prefix("b/")) {
+        (Some(a), Some(b)) if a == b => code(a),
+        _ if d.old == d.new => code(&d.new),
+        _ => format!("{} → {}", code(&d.old), code(&d.new)),
+    };
     let mut out = String::new();
-    let _ = writeln!(out, "### 📄 Document diff: {}\n", doc_title(d));
+    let _ = writeln!(out, "### 📄 Document diff: {title}\n");
     let _ = writeln!(out, "**{}**", summary_line(&d.summary));
     if o.stat {
         return out;
     }
     for h in &d.hunks {
-        let _ = writeln!(out, "\n<details open>\n<summary>{}</summary>\n", hunk_title(h));
+        let _ = writeln!(out, "\n<details open>\n<summary><b>{}</b> — {}</summary>\n", md(&h.title()), plural(h.changes.len(), "change"));
         let shown = if max_changes == 0 { h.changes.len() } else { max_changes.min(h.changes.len()) };
         for c in &h.changes[..shown] {
             let _ = writeln!(out, "{}", change_markdown(c, o.max_cell_chars));
@@ -380,36 +321,26 @@ pub fn markdown(d: &DocDiff, o: &RenderOptions) -> String {
 // ---------------------------------------------------------------------------
 // Single-document views
 
-/// What the style a paragraph uses prescribes, to tell direct formatting from it.
-fn style_base<'a>(doc: &'a Document, p: &Paragraph) -> (Option<&'a CharFmt>, Option<&'a ParaFmt>) {
-    let def = doc.styles.get(&p.props.style.to_lowercase()).or_else(|| doc.styles.get(crate::docx::DEFAULTS));
-    (def.map(|d| &*d.chars), def.map(|d| &d.para))
+/// The parts that say something, on one line.
+fn listed(parts: [String; 2]) -> String {
+    parts.into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(", ")
 }
 
-fn paragraph_brief(doc: &Document, p: &Paragraph) -> String {
-    let mut parts = Vec::new();
-    if !p.props.style.is_empty() && !p.props.style.eq_ignore_ascii_case("normal") {
-        parts.push(format!("style={}", p.props.style));
-    }
-    let (_, base) = style_base(doc, p);
-    let direct = p.props.fmt.brief(base.unwrap_or(&ParaFmt::default()));
-    if !direct.is_empty() {
-        parts.push(direct);
-    }
-    parts.join(", ")
-}
-
-/// Stretches of a paragraph formatted differently from its style: (text, how).
-fn span_briefs(doc: &Document, p: &Paragraph) -> Vec<(String, String)> {
-    let (base, _) = style_base(doc, p);
-    let fallback = CharFmt::default();
-    let base = base.unwrap_or(&fallback);
-    p.spans
+/// How a paragraph is formatted beyond what its style prescribes: as a whole,
+/// and the stretches of it that differ from the rest, as (text, how).
+fn briefs(doc: &Document, p: &Paragraph) -> (String, Vec<(String, String)>) {
+    let fallback = StyleDef::default();
+    let base = doc.styles.get(&p.props.style.to_lowercase()).or_else(|| doc.styles.get(crate::docx::DEFAULTS)).unwrap_or(&fallback);
+    let style = &p.props.style;
+    let named = if style.is_empty() || style.eq_ignore_ascii_case("normal") { String::new() } else { format!("style={style}") };
+    let spans = p
+        .spans
         .iter()
         .filter(|s| !p.text[s.start..s.end].trim().is_empty())
-        .map(|s| (p.text[s.start..s.end].to_string(), s.fmt.brief(base)))
+        .map(|s| (p.text[s.start..s.end].to_string(), s.fmt.brief(&base.chars)))
         .filter(|(_, how)| !how.is_empty())
-        .collect()
+        .collect();
+    (listed([named, p.props.fmt.brief(&base.para)]), spans)
 }
 
 fn paragraph_lines(doc: &Document, p: &Paragraph, addr: &str, indent: &str, o: &ShowOptions, out: &mut String) {
@@ -417,17 +348,13 @@ fn paragraph_lines(doc: &Document, p: &Paragraph, addr: &str, indent: &str, o: &
     if !(p.text.is_empty() && p.list.is_none()) {
         let _ = write!(out, " {}{}", List::marker(p.list), flat(&p.text));
     }
-    if o.styles {
-        let brief = paragraph_brief(doc, p);
-        if !brief.is_empty() {
-            let _ = write!(out, "  {{{brief}}}");
-        }
+    let (whole, spans) = if o.styles { briefs(doc, p) } else { Default::default() };
+    if !whole.is_empty() {
+        let _ = write!(out, "  {{{whole}}}");
     }
     out.push('\n');
-    if o.styles {
-        for (text, how) in span_briefs(doc, p) {
-            let _ = writeln!(out, "{indent}    {}: {how}", quote(&text));
-        }
+    for (text, how) in spans {
+        let _ = writeln!(out, "{indent}    {}: {how}", quote(&text));
     }
 }
 
@@ -435,20 +362,15 @@ pub fn show_text(doc: &Document, o: &ShowOptions) -> String {
     let mut out = String::new();
     for story in &doc.stories {
         let _ = writeln!(out, "== {} ==", story.name);
-        let (mut paragraphs, mut tables, mut images) = (0, 0, 0);
-        for (k, b) in story.blocks.iter().enumerate() {
+        for ((k, b), number) in story.blocks.iter().enumerate().zip(story.numbers()) {
             if let Some((_, title)) = story.sections.iter().find(|(at, _)| *at == k).filter(|_| story.name == "comments") {
                 let _ = writeln!(out, "# {title}");
             }
+            let addr = b.addr(number);
             match b {
-                Block::Paragraph(p) => {
-                    paragraphs += 1;
-                    paragraph_lines(doc, p, &format!("¶{paragraphs}"), "", o, &mut out);
-                }
+                Block::Paragraph(p) => paragraph_lines(doc, p, &addr, "", o, &mut out),
                 Block::Table(t) => {
-                    tables += 1;
-                    let count = |n: usize, word: &str| format!("{n} {word}{}", if n == 1 { "" } else { "s" });
-                    let _ = writeln!(out, "table {tables}: {} × {}", count(t.rows.len(), "row"), count(t.columns(), "column"));
+                    let _ = writeln!(out, "{addr}: {}", t.dimensions());
                     for (r, row) in t.rows.iter().enumerate() {
                         for cell in row {
                             let addr = format!("R{}C{}", r + 1, cell.col + 1);
@@ -460,27 +382,19 @@ pub fn show_text(doc: &Document, o: &ShowOptions) -> String {
                     }
                 }
                 Block::Image(i) => {
-                    images += 1;
-                    let _ = writeln!(out, "image {images}: {}", i.describe());
+                    let _ = writeln!(out, "{addr}: {}", i.describe());
                 }
             }
         }
         out.push('\n');
     }
     if o.styles && !doc.stories.is_empty() {
-        let fallback = CharFmt::default();
-        let defaults = doc.styles.get(crate::docx::DEFAULTS);
-        for (key, s) in doc.styles.iter() {
-            if key == crate::docx::DEFAULTS {
-                continue;
-            }
-            let parent = s.parent.as_ref().and_then(|p| doc.styles.get(p)).or(defaults);
-            let mut brief = s.chars.brief(parent.map(|p| &*p.chars).unwrap_or(&fallback));
-            if s.paragraph {
-                let para = s.para.brief(parent.map(|p| &p.para).unwrap_or(&ParaFmt::default()));
-                brief = [brief, para].into_iter().filter(|b| !b.is_empty()).collect::<Vec<_>>().join(", ");
-            }
-            let based = s.parent.as_ref().and_then(|p| doc.styles.get(p)).map(|p| format!(" (based on {})", p.name)).unwrap_or_default();
+        let fallback = StyleDef::default();
+        for (_, s) in doc.styles.iter().filter(|(key, _)| *key != crate::docx::DEFAULTS) {
+            let parent = s.parent.as_ref().and_then(|p| doc.styles.get(p));
+            let base = parent.or_else(|| doc.styles.get(crate::docx::DEFAULTS)).unwrap_or(&fallback);
+            let brief = listed([s.chars.brief(&base.chars), if s.paragraph { s.para.brief(&base.para) } else { String::new() }]);
+            let based = parent.map(|p| format!(" (based on {})", p.name)).unwrap_or_default();
             let _ = writeln!(out, "# style {}{based}: {}", s.name, if brief.is_empty() { "as inherited" } else { &brief });
         }
     }
@@ -506,11 +420,11 @@ pub fn show_json(doc: &Document, o: &ShowOptions) -> String {
         }
         if o.styles {
             m.insert("style".into(), json!(p.props.style));
-            let brief = paragraph_brief(doc, p);
-            if !brief.is_empty() {
-                m.insert("format".into(), json!(brief));
+            let (whole, spans) = briefs(doc, p);
+            if !whole.is_empty() {
+                m.insert("format".into(), json!(whole));
             }
-            let spans: Vec<J> = span_briefs(doc, p).into_iter().map(|(text, how)| json!({"text": text, "format": how})).collect();
+            let spans: Vec<J> = spans.into_iter().map(|(text, how)| json!({"text": text, "format": how})).collect();
             if !spans.is_empty() {
                 m.insert("spans".into(), J::Array(spans));
             }
@@ -521,29 +435,23 @@ pub fn show_json(doc: &Document, o: &ShowOptions) -> String {
         .stories
         .iter()
         .map(|story| {
-            let (mut paragraphs, mut tables, mut images) = (0, 0, 0);
             let blocks: Vec<J> = story
                 .blocks
                 .iter()
-                .map(|b| match b {
-                    Block::Paragraph(p) => {
-                        paragraphs += 1;
-                        paragraph(p, format!("¶{paragraphs}"))
-                    }
-                    Block::Table(t) => {
-                        tables += 1;
-                        let cells: Vec<J> = t
-                            .rows
-                            .iter()
-                            .enumerate()
-                            .flat_map(|(r, row)| row.iter().map(move |c| json!({"addr": format!("R{}C{}", r + 1, c.col + 1), "span": c.span, "text": c.text()})))
-                            .collect();
-                        json!({"type": "table", "addr": format!("table {tables}"), "rows": t.rows.len(), "columns": t.columns(), "cells": cells})
-                    }
-                    Block::Image(i) => {
-                        images += 1;
-                        json!({"type": "image", "addr": format!("image {images}"), "sha256": i.sha256, "bytes": i.bytes, "kind": i.kind,
-                               "alt": i.alt, "size": i.size(), "placement": i.placement})
+                .zip(story.numbers())
+                .map(|(b, number)| {
+                    let addr = b.addr(number);
+                    match b {
+                        Block::Paragraph(p) => paragraph(p, addr),
+                        Block::Table(t) => {
+                            let cell =
+                                |r: usize, c: &Cell| json!({"addr": format!("R{}C{}", r + 1, c.col + 1), "span": c.span, "text": c.text()});
+                            let cells: Vec<J> =
+                                t.rows.iter().enumerate().flat_map(|(r, row)| row.iter().map(move |c| cell(r, c))).collect();
+                            json!({"type": "table", "addr": addr, "rows": t.rows.len(), "columns": t.columns(), "cells": cells})
+                        }
+                        Block::Image(i) => json!({"type": "image", "addr": addr, "sha256": i.sha256, "bytes": i.bytes, "kind": i.kind,
+                                                  "alt": i.alt, "size": i.size(), "placement": i.placement}),
                     }
                 })
                 .collect();

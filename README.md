@@ -96,6 +96,12 @@ cargo install --path .        # from a checkout; produces a single static-ish ~1
 
 No runtime dependencies. Builds on Linux, macOS and Windows.
 
+Release binaries are built for size (about 1 MB for Linux, fully static). The
+static Linux build uses musl's allocator, which makes it several times slower
+than the benchmark figures on very large workbooks and documents; on files of
+ordinary size the difference is not noticeable. A panic in a release binary
+aborts without a message.
+
 ## Usage
 
 ```text
@@ -192,8 +198,8 @@ For documents:
 
 | Module | Role |
 |---|---|
-| `src/xlsx/` | OOXML reader (workbook, shared strings, styles + theme). Rows go through a direct scanner (`rows.rs`) that hands anything unusual to the general XML parser; large sheets are read in parallel, and the two files of a pair share the parts they have in common |
-| `src/ooxml/` | What both readers share: the zip package, relationships, XML helpers, a small DOM, and telling a workbook from a document |
+| `src/xlsx/` | SpreadsheetML reader (workbook, shared strings, styles + theme, sheets). Large sheets are cut at row boundaries and read in parallel, and the two files of a pair share the parts they have in common |
+| `src/ooxml/` | What both readers share: the zip package, relationships, a small XML tokenizer (`xml.rs`) and DOM (`dom.rs`), and telling a workbook from a document |
 | `src/docx/` | WordprocessingML reader: styles and numbering resolved to effective formatting (`styles.rs`), stories walked into blocks (`body.rs`) |
 | `src/model.rs` | What a person sees: cells, resolved styles, layout |
 | `src/doc_model.rs` | The same for documents: stories of paragraphs (text + formatted spans), tables and images |

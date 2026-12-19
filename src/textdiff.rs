@@ -238,8 +238,7 @@ pub fn diff(a: &str, b: &str) -> TextDiff {
         }
         let before = (i > 0 && to_b[i - 1].is_none()) || (j > 0 && !matched_b[j - 1]);
         let after = (i + 1 < ta.len() && to_b[i + 1].is_none()) || (j + 1 < tb.len() && !matched_b[j + 1]);
-        let lone = !(i > 0 && j > 0 && to_b[i - 1] == Some(j - 1)) && !(to_b.get(i + 1).copied().flatten() == Some(j + 1));
-        if before && after && lone {
+        if before && after {
             drop.push(i);
         }
     }
@@ -257,32 +256,21 @@ pub fn diff(a: &str, b: &str) -> TextDiff {
             _ => out.segments.push(Segment { op, text: text.to_string() }),
         }
     };
-    let mut i = 0;
+    // What lies between one matched pair and the next was deleted from the old text and inserted into the new.
     let (mut pa, mut pb) = (0, 0);
-    loop {
-        // Next matched pair at or after (i, j).
-        let mut ni = i;
-        while ni < ta.len() && to_b[ni].is_none() {
-            ni += 1;
-        }
-        let (ea, eb) = match to_b.get(ni).copied().flatten() {
-            Some(nj) => (ta[ni].start, tb[nj].start),
-            None => (a.len(), b.len()),
-        };
+    for (i, j) in to_b.iter().enumerate().filter_map(|(i, j)| Some((i, (*j)?))) {
+        let (ea, eb, len) = (ta[i].start, tb[j].start, ta[i].end - ta[i].start);
         push(&mut out, Op::Delete, &a[pa..ea]);
         push(&mut out, Op::Insert, &b[pb..eb]);
-        if to_b.get(ni).copied().flatten().is_none() {
-            break;
-        }
-        let len = ta[ni].end - ta[ni].start;
         push(&mut out, Op::Equal, &a[ea..ea + len]);
         match out.equal.last_mut() {
             Some(last) if last.0 + last.2 == ea && last.1 + last.2 == eb => last.2 += len,
             _ => out.equal.push((ea, eb, len)),
         }
         (pa, pb) = (ea + len, eb + len);
-        i = ni + 1;
     }
+    push(&mut out, Op::Delete, &a[pa..]);
+    push(&mut out, Op::Insert, &b[pb..]);
     out
 }
 

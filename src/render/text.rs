@@ -1,6 +1,6 @@
 //! Plain-text frontend: terminals, logs, and LLM context windows.
 
-use super::{RenderOptions, clip, clip_pair, common_affixes, summary_line};
+use super::{Budget, RenderOptions, clip, clip_pair, common_affixes, summary_line};
 use crate::diff::{Change, Kind, SheetDiff, SheetStatus, WorkbookDiff};
 use std::fmt::Write;
 
@@ -13,22 +13,16 @@ impl Pen {
         if self.on { format!("\x1b[{code}m{s}\x1b[0m") } else { s.to_string() }
     }
     fn kind(&self, k: Kind, s: &str) -> String {
-        self.paint(
-            match k {
-                Kind::Added => "32",
-                Kind::Removed => "31",
-                Kind::Modified => "33",
-            },
-            s,
-        )
+        self.paint(mark(k).1, s)
     }
 }
 
-fn marker(k: Kind) -> &'static str {
+/// The marker and the colour of a kind of change.
+fn mark(k: Kind) -> (&'static str, &'static str) {
     match k {
-        Kind::Added => "+",
-        Kind::Removed => "-",
-        Kind::Modified => "~",
+        Kind::Added => ("+", "32"),
+        Kind::Removed => ("-", "31"),
+        Kind::Modified => ("~", "33"),
     }
 }
 
@@ -56,7 +50,7 @@ fn change_line(pen: &Pen, c: &Change, max: usize) -> String {
         (None, None) => String::new(),
     };
     let note = c.note.as_ref().map(|n| format!("  ({n})")).unwrap_or_default();
-    pen.kind(c.kind, &format!("{} {head}{body}{note}", marker(c.kind)))
+    pen.kind(c.kind, &format!("{} {head}{body}{note}", mark(c.kind).0))
 }
 
 fn sheet_title(s: &SheetDiff) -> String {
@@ -97,13 +91,9 @@ pub fn render(d: &WorkbookDiff, o: &RenderOptions) -> String {
 
     for s in &d.sheets {
         let _ = writeln!(out, "\n{}", pen.paint("1;36", &format!("@@ sheet: {} @@", sheet_title(s))));
-        let mut budget = if o.max_changes == 0 { usize::MAX } else { o.max_changes };
-        let mut hidden = 0usize;
+        let mut budget = Budget::new(o.max_changes);
         let mut emit = |out: &mut String, line: String| {
-            if budget == 0 {
-                hidden += 1;
-            } else {
-                budget -= 1;
+            if budget.take() {
                 let _ = writeln!(out, "{line}");
             }
         };
@@ -121,17 +111,16 @@ pub fn render(d: &WorkbookDiff, o: &RenderOptions) -> String {
 
         for l in &s.lines {
             let cells: Vec<String> = l.cells.iter().map(|c| format!("{} {}", c.addr, clip(&c.value, 0, o.max_cell_chars))).collect();
-            let line = format!("{} {} {}: {}", marker(l.kind), l.axis, l.label, cells.join(" | "));
+            let line = format!("{} {} {}: {}", mark(l.kind).0, l.axis, l.label, cells.join(" | "));
             emit(&mut out, pen.kind(l.kind, &line));
         }
 
         for c in &s.cells {
             let addr = match &c.old_addr {
-                Some(old) if c.kind == Kind::Removed => format!("{} (was {old})", c.addr),
                 Some(old) => format!("{} (was {old})", c.addr),
                 None => c.addr.clone(),
             };
-            let m = marker(c.kind);
+            let m = mark(c.kind).0;
             let line = match (&c.old, &c.new) {
                 // Same text on both sides: the note (inlined) says why it is a change.
                 (Some(old), Some(new)) if old == new => {
@@ -175,8 +164,8 @@ pub fn render(d: &WorkbookDiff, o: &RenderOptions) -> String {
         for c in &s.layout {
             emit(&mut out, change_line(&pen, c, o.max_cell_chars));
         }
-        if hidden > 0 {
-            let _ = writeln!(out, "  … {hidden} more changes not shown (raise --max-changes)");
+        if budget.hidden > 0 {
+            let _ = writeln!(out, "  … {} more changes not shown (raise --max-changes)", budget.hidden);
         }
     }
     out

@@ -1,10 +1,12 @@
 //! Walks the content of one story (body, header, footnote...) and produces blocks.
 
-use super::styles::{PPr, heading_level};
-use super::{Part, Shared};
+use super::styles::{self, heading_level};
+use super::{COMMENTS, ENDNOTES, FOOTNOTES, ParaStyle, Part, Shared};
 use crate::doc_model::{Block, Cell, CharFmt, Image, ParaProps, Paragraph, Span, Table};
 use crate::ooxml::dom::Node;
-use crate::ooxml::resolve;
+use crate::ooxml::{read_part, resolve};
+use sha2::{Digest, Sha256};
+use std::rc::Rc;
 use std::sync::Arc;
 
 /// Fields whose result depends on when and where the file was saved, not on what it says.
@@ -15,18 +17,14 @@ const VOLATILE: [&str; 12] =
 const TITLE_CHARS: usize = 60;
 
 pub(super) fn clip_title(s: &str) -> String {
-    let mut flat = String::with_capacity(s.len());
-    for word in s.split_whitespace() {
-        if !flat.is_empty() {
-            flat.push(' ');
-        }
-        flat.push_str(word);
-    }
+    let flat = s.split_whitespace().collect::<Vec<_>>().join(" ");
     if flat.chars().count() <= TITLE_CHARS { flat } else { format!("{}…", flat.chars().take(TITLE_CHARS).collect::<String>().trim_end()) }
 }
 
-fn field_name(instr: &str) -> String {
-    instr.split_whitespace().next().unwrap_or("").to_ascii_uppercase()
+/// What stands in for the result of the field `instr` asks for, if that is a volatile one: its name.
+fn volatile(instr: &str) -> Option<String> {
+    let name = instr.split_whitespace().next()?.to_ascii_uppercase();
+    VOLATILE.contains(&name.as_str()).then(|| format!("{{{name}}}"))
 }
 
 /// Target of a `HYPERLINK "url"` or `HYPERLINK \l "bookmark"` field instruction.
@@ -38,6 +36,7 @@ fn field_link(instr: &str) -> Option<String> {
     Some(if local { format!("#{target}") } else { target.to_string() })
 }
 
+#[derive(Default)]
 struct Field {
     instr: String,
     /// The instruction is over; the result follows.
@@ -54,20 +53,6 @@ struct Builder<'n> {
     images: Vec<Image>,
     /// Text boxes anchored in the paragraph; their content follows it.
     boxes: Vec<Node<'n>>,
-}
-
-impl Builder<'_> {
-    fn push(&mut self, text: &str, fmt: &Arc<CharFmt>, style: &Option<Arc<str>>) {
-        if text.is_empty() {
-            return;
-        }
-        let start = self.text.len();
-        self.text.push_str(text);
-        match self.spans.last_mut() {
-            Some(last) if Arc::ptr_eq(&last.fmt, fmt) => last.end = self.text.len(),
-            _ => self.spans.push(Span { start, end: self.text.len(), fmt: fmt.clone(), style: style.clone() }),
-        }
-    }
 }
 
 /// Descendants called `name`, not looking inside one another.
@@ -128,7 +113,14 @@ impl<'c, 'p, 'n> Walker<'c, 'p, 'n> {
         for c in parent.children() {
             match c.name() {
                 "w:p" => self.paragraph(c),
-                "w:tbl" => self.table(c),
+                "w:tbl" => {
+                    let mut table = Table::default();
+                    let style = c.child("w:tblPr").and_then(|p| p.val("w:tblStyle")).map(str::to_string);
+                    self.tables.push(style.or_else(|| self.cx.styles.default_table.clone()));
+                    self.rows(c, &mut table);
+                    self.tables.pop();
+                    self.blocks.push(Block::Table(table));
+                }
                 "w:sdt" | "w:sdtContent" | "w:customXml" | "w:moveTo" => self.blocks_of(c),
                 "w:ins" => {
                     self.cx.tracked.insertions += 1;
@@ -150,19 +142,29 @@ impl<'c, 'p, 'n> Walker<'c, 'p, 'n> {
 
     /// Close the story: a paragraph still waiting for a successor stands alone.
     pub fn finish(&mut self) {
-        if let Some(b) = self.carry.take() {
-            let ps = self.cx.para_style(None, self.tables.last().and_then(|t| t.as_deref()));
-            self.emit_paragraph(b, &ps, &PPr::default());
-        }
+        self.flush();
         for (id, text) in std::mem::take(&mut self.open_comments) {
             self.cx.anchors.entry(id).or_insert(text);
         }
     }
 
+    /// Emit the paragraph that was waiting for a successor, if there is one.
+    fn flush(&mut self) {
+        if let Some(b) = self.carry.take() {
+            let ps = self.para_style(None);
+            self.emit_paragraph(b, &ps, None);
+        }
+    }
+
+    /// The paragraph style `id` as it works out here: inside the innermost table, if in one.
+    fn para_style(&mut self, id: Option<&str>) -> Rc<ParaStyle> {
+        self.cx.para_style(id, self.tables.last().and_then(|t| t.as_deref()))
+    }
+
     fn comment_range(&mut self, n: Node) {
         let Some(id) = n.attr("w:id") else { return };
         if n.name() == "w:commentRangeStart" {
-            self.cx.saw_comment(id);
+            self.cx.refer(COMMENTS, id);
             self.open_comments.push((id.to_string(), String::new()));
         } else if let Some(at) = self.open_comments.iter().position(|(open, _)| open == id) {
             let (id, text) = self.open_comments.remove(at);
@@ -170,16 +172,17 @@ impl<'c, 'p, 'n> Walker<'c, 'p, 'n> {
         }
     }
 
-    /// Is text at this point part of what the reader sees?
-    fn visible(&self) -> bool {
-        self.fields.iter().all(|f| f.in_result && !f.volatile)
-    }
-
+    /// Add `text` to the paragraph, if text at this point is part of what the reader sees.
     fn text(&mut self, b: &mut Builder<'n>, text: &str, fmt: &Arc<CharFmt>, style: &Option<Arc<str>>) {
-        if !self.visible() {
+        if text.is_empty() || !self.fields.iter().all(|f| f.in_result && !f.volatile) {
             return;
         }
-        b.push(text, fmt, style);
+        let start = b.text.len();
+        b.text.push_str(text);
+        match b.spans.last_mut() {
+            Some(last) if Arc::ptr_eq(&last.fmt, fmt) => last.end = b.text.len(),
+            _ => b.spans.push(Span { start, end: b.text.len(), fmt: fmt.clone(), style: style.clone() }),
+        }
         for (_, covered) in &mut self.open_comments {
             if covered.len() < 4 * TITLE_CHARS {
                 covered.push_str(text);
@@ -187,10 +190,15 @@ impl<'c, 'p, 'n> Walker<'c, 'p, 'n> {
         }
     }
 
+    /// Add text that no run holds (the name of a volatile field, a formula) as the paragraph's own.
+    fn plain(&mut self, b: &mut Builder<'n>, text: &str, ps: &ParaStyle, link: Option<&str>) {
+        let (fmt, style) = self.cx.run_fmt(ps, None, link);
+        self.text(b, text, &fmt, &style);
+    }
+
     fn paragraph(&mut self, p: Node<'n>) {
         let ppr = p.child("w:pPr");
-        let direct = ppr.map(PPr::parse).unwrap_or_default();
-        let ps = self.cx.para_style(direct.style.as_deref(), self.tables.last().and_then(|t| t.as_deref()));
+        let ps = self.para_style(ppr.and_then(|p| p.val("w:pStyle")));
         let mut mark_deleted = false;
         if let Some(ppr) = ppr {
             if ppr.child("w:pPrChange").is_some() {
@@ -218,20 +226,24 @@ impl<'c, 'p, 'n> Walker<'c, 'p, 'n> {
         if mark_deleted {
             self.carry = Some(b);
         } else {
-            self.emit_paragraph(b, &ps, &direct);
+            self.emit_paragraph(b, &ps, ppr);
         }
     }
 
-    fn emit_paragraph(&mut self, mut b: Builder<'n>, ps: &Arc<super::ParaStyle>, direct: &PPr) {
+    /// Emit a paragraph of style `ps` whose own properties are `ppr`, and after it what it hosts.
+    fn emit_paragraph(&mut self, mut b: Builder<'n>, ps: &ParaStyle, ppr: Option<Node>) {
         let mut fmt = ps.para.clone();
-        direct.apply(&mut fmt);
+        let mut direct = (None, None);
+        if let Some(ppr) = ppr {
+            styles::para(ppr, &mut fmt);
+            direct = styles::numbering(ppr);
+        }
         if fmt.outline.is_none() {
             fmt.outline = heading_level(&ps.name);
         }
-        let list = if direct.num_id.is_some() {
-            self.cx.numbering.list(direct.num_id, Some(direct.level.unwrap_or(0)), None, &self.cx.styles)
-        } else {
-            self.cx.numbering.list(ps.num_id, direct.level.or(ps.level), ps.id.as_deref(), &self.cx.styles)
+        let list = match direct {
+            (Some(num_id), level) => self.cx.numbering.list(Some(num_id), Some(level.unwrap_or(0)), None, &self.cx.styles),
+            (None, level) => self.cx.numbering.list(ps.num_id, level.or(ps.level), ps.id.as_deref(), &self.cx.styles),
         };
         if std::mem::take(&mut self.note_start) {
             let cut = b.text.len() - b.text.trim_start().len();
@@ -260,10 +272,18 @@ impl<'c, 'p, 'n> Walker<'c, 'p, 'n> {
     }
 
     /// Run-level content of `parent`, which is a paragraph or something inside one.
-    fn inline(&mut self, parent: Node<'n>, ps: &Arc<super::ParaStyle>, b: &mut Builder<'n>, link: Option<&str>) {
+    fn inline(&mut self, parent: Node<'n>, ps: &ParaStyle, b: &mut Builder<'n>, link: Option<&str>) {
         for c in parent.children() {
             match c.name() {
-                "w:r" => self.run(c, ps, b, link),
+                "w:r" => {
+                    let rpr = c.child("w:rPr");
+                    if rpr.is_some_and(|p| p.child("w:rPrChange").is_some()) {
+                        self.cx.tracked.formatting += 1;
+                    }
+                    let field_link = self.fields.iter().rev().find_map(|f| f.link.clone());
+                    let (fmt, style) = self.cx.run_fmt(ps, rpr, link.or(field_link.as_deref()));
+                    self.run_content(c, ps, b, &fmt, &style);
+                }
                 "w:hyperlink" => {
                     let target = c.attr("r:id").and_then(|id| self.part.rels.iter().find(|r| r.id == id)).map(|r| r.target.clone());
                     let target = match (target, c.attr("w:anchor")) {
@@ -283,13 +303,9 @@ impl<'c, 'p, 'n> Walker<'c, 'p, 'n> {
                 "w:moveTo" | "w:smartTag" | "w:customXml" | "w:sdt" | "w:sdtContent" | "w:dir" | "w:bdo" => self.inline(c, ps, b, link),
                 "w:fldSimple" => {
                     let instr = c.attr("w:instr").unwrap_or("");
-                    let name = field_name(instr);
-                    if VOLATILE.contains(&name.as_str()) {
-                        let (fmt, style) = self.cx.run_fmt(ps, None, link);
-                        self.text(b, &format!("{{{name}}}"), &fmt, &style);
-                    } else {
-                        let target = field_link(instr);
-                        self.inline(c, ps, b, target.as_deref().or(link));
+                    match volatile(instr) {
+                        Some(name) => self.plain(b, &name, ps, link),
+                        None => self.inline(c, ps, b, field_link(instr).as_deref().or(link)),
                     }
                 }
                 "mc:AlternateContent" => {
@@ -301,8 +317,7 @@ impl<'c, 'p, 'n> Walker<'c, 'p, 'n> {
                     let mut parts = Vec::new();
                     collect(c, "m:t", &mut parts);
                     let math: String = parts.iter().map(|t| t.text()).collect();
-                    let (fmt, style) = self.cx.run_fmt(ps, None, link);
-                    self.text(b, &math, &fmt, &style);
+                    self.plain(b, &math, ps, link);
                 }
                 "w:commentRangeStart" | "w:commentRangeEnd" => self.comment_range(c),
                 _ => {}
@@ -310,17 +325,7 @@ impl<'c, 'p, 'n> Walker<'c, 'p, 'n> {
         }
     }
 
-    fn run(&mut self, r: Node<'n>, ps: &Arc<super::ParaStyle>, b: &mut Builder<'n>, link: Option<&str>) {
-        let rpr = r.child("w:rPr");
-        if rpr.is_some_and(|p| p.child("w:rPrChange").is_some()) {
-            self.cx.tracked.formatting += 1;
-        }
-        let field_link = self.fields.iter().rev().find_map(|f| f.link.clone());
-        let (fmt, style) = self.cx.run_fmt(ps, rpr, link.or(field_link.as_deref()));
-        self.run_content(r, ps, b, &fmt, &style);
-    }
-
-    fn run_content(&mut self, r: Node<'n>, ps: &Arc<super::ParaStyle>, b: &mut Builder<'n>, fmt: &Arc<CharFmt>, style: &Option<Arc<str>>) {
+    fn run_content(&mut self, r: Node<'n>, ps: &ParaStyle, b: &mut Builder<'n>, fmt: &Arc<CharFmt>, style: &Option<Arc<str>>) {
         for c in r.children() {
             match c.name() {
                 "w:t" => self.text(b, c.text(), fmt, style),
@@ -338,27 +343,22 @@ impl<'c, 'p, 'n> Walker<'c, 'p, 'n> {
                     self.text(b, &format!("[symbol {font} {}]", code.to_ascii_uppercase()), fmt, style);
                 }
                 "w:fldChar" => match c.attr("w:fldCharType") {
-                    Some("begin") => self.fields.push(Field { instr: String::new(), in_result: false, volatile: false, link: None }),
+                    Some("begin") => self.fields.push(Field::default()),
                     Some("separate") => {
                         let Some(top) = self.fields.len().checked_sub(1) else { continue };
-                        let name = field_name(&self.fields[top].instr);
-                        if VOLATILE.contains(&name.as_str()) {
+                        self.fields[top].in_result = true;
+                        match volatile(&self.fields[top].instr) {
                             // Shown where the result would be, in place of it.
-                            self.fields[top].in_result = true;
-                            let (base, style) = self.cx.run_fmt(ps, None, None);
-                            self.text(b, &format!("{{{name}}}"), &base, &style);
-                            self.fields[top].volatile = true;
-                        } else {
-                            self.fields[top].link = field_link(&self.fields[top].instr);
-                            self.fields[top].in_result = true;
+                            Some(name) => {
+                                self.plain(b, &name, ps, None);
+                                self.fields[top].volatile = true;
+                            }
+                            None => self.fields[top].link = field_link(&self.fields[top].instr),
                         }
                     }
                     Some("end") => {
-                        let Some(done) = self.fields.pop() else { continue };
-                        let name = field_name(&done.instr);
-                        if !done.in_result && VOLATILE.contains(&name.as_str()) {
-                            let (base, style) = self.cx.run_fmt(ps, None, None);
-                            self.text(b, &format!("{{{name}}}"), &base, &style);
+                        if let Some(name) = self.fields.pop().filter(|done| !done.in_result).and_then(|done| volatile(&done.instr)) {
+                            self.plain(b, &name, ps, None);
                         }
                     }
                     _ => {}
@@ -369,18 +369,15 @@ impl<'c, 'p, 'n> Walker<'c, 'p, 'n> {
                     }
                 }
                 "w:footnoteReference" | "w:endnoteReference" => {
-                    let foot = c.name() == "w:footnoteReference";
+                    let (kind, mark) = if c.name() == "w:footnoteReference" { (FOOTNOTES, "[footnote]") } else { (ENDNOTES, "[endnote]") };
                     if let Some(id) = c.attr("w:id").filter(|_| !self.notes) {
-                        let seen = if foot { &mut self.cx.footnotes } else { &mut self.cx.endnotes };
-                        if !seen.iter().any(|s| s == id) {
-                            seen.push(id.to_string());
-                        }
+                        self.cx.refer(kind, id);
                     }
-                    self.text(b, if foot { "[footnote]" } else { "[endnote]" }, fmt, style);
+                    self.text(b, mark, fmt, style);
                 }
                 "w:commentReference" => {
                     if let Some(id) = c.attr("w:id").filter(|_| !self.notes) {
-                        self.cx.saw_comment(id);
+                        self.cx.refer(COMMENTS, id);
                     }
                 }
                 "w:drawing" => self.drawing(c, b),
@@ -395,19 +392,21 @@ impl<'c, 'p, 'n> Walker<'c, 'p, 'n> {
         }
     }
 
+    /// The picture the relationship `rel` names: what kind of file, and the file itself if it is embedded.
     fn image(&mut self, rel: Option<&str>, linked: bool) -> Image {
-        let target = rel.and_then(|id| self.part.rels.iter().find(|r| r.id == id));
         let mut image = Image::default();
-        let Some(target) = target else { return image };
-        image.kind = target.target.rsplit('.').next().filter(|e| e.len() <= 5).unwrap_or("").to_ascii_lowercase().replace("jpg", "jpeg");
+        let Some(target) = rel.and_then(|id| self.part.rels.iter().find(|r| r.id == id)) else { return image };
         if linked || target.external {
             image.kind = format!("linked {}", target.target);
-        } else {
-            let path = resolve(&self.part.path, &target.target);
-            if let Some((sha, bytes)) = self.cx.image_file(&path) {
-                (image.sha256, image.bytes) = (sha, bytes);
-            }
+            return image;
         }
+        image.kind = target.target.rsplit('.').next().filter(|e| e.len() <= 5).unwrap_or("").to_ascii_lowercase().replace("jpg", "jpeg");
+        // A file shown many times is hashed once; one that is missing has no hash and no size.
+        let file = self.cx.images.entry(resolve(&self.part.path, &target.target)).or_insert_with_key(|path| {
+            let hash = |data: &[u8]| Sha256::digest(data).iter().map(|b| format!("{b:02x}")).collect();
+            read_part(&self.cx.pkg, path).map(|data| (hash(&data), data.len() as u64)).unwrap_or_default()
+        });
+        (image.sha256, image.bytes) = file.clone();
         image
     }
 
@@ -417,10 +416,8 @@ impl<'c, 'p, 'n> Walker<'c, 'p, 'n> {
                 collect(frame, "w:txbxContent", &mut b.boxes);
                 continue;
             };
-            let mut image = match blip.attr("r:embed") {
-                Some(id) => self.image(Some(id), false),
-                None => self.image(blip.attr("r:link"), true),
-            };
+            let embedded = blip.attr("r:embed");
+            let mut image = self.image(embedded.or(blip.attr("r:link")), embedded.is_none());
             if let Some(pr) = frame.child("wp:docPr") {
                 image.alt = pr.attr("descr").or_else(|| pr.attr("title")).unwrap_or("").to_string();
             }
@@ -442,27 +439,17 @@ impl<'c, 'p, 'n> Walker<'c, 'p, 'n> {
             let shape = pict.find("v:shape");
             image.alt = shape.and_then(|s| s.attr("alt")).unwrap_or("").to_string();
             let style = shape.and_then(|s| s.attr("style")).unwrap_or("");
-            let pt = |key: &str| {
-                style
-                    .split(';')
-                    .filter_map(|kv| kv.split_once(':'))
-                    .find(|(k, _)| k.trim() == key)
-                    .and_then(|(_, v)| v.trim().strip_suffix("pt")?.parse::<f64>().ok())
+            // A length in points out of the shape's CSS, as EMU.
+            let emu = |key: &str| {
+                let value = style.split(';').filter_map(|kv| kv.split_once(':')).find(|(k, _)| k.trim() == key);
+                let pt: f64 = value.and_then(|(_, v)| v.trim().strip_suffix("pt")?.parse().ok()).unwrap_or(0.0);
+                (pt * 12700.0) as i64
             };
-            (image.width, image.height) = ((pt("width").unwrap_or(0.0) * 12700.0) as i64, (pt("height").unwrap_or(0.0) * 12700.0) as i64);
+            (image.width, image.height) = (emu("width"), emu("height"));
             image.placement = if style.contains("position:absolute") { "floating".into() } else { "inline".into() };
             b.images.push(image);
         }
         collect(pict, "w:txbxContent", &mut b.boxes);
-    }
-
-    fn table(&mut self, tbl: Node<'n>) {
-        let mut table = Table::default();
-        let style = tbl.child("w:tblPr").and_then(|p| p.val("w:tblStyle")).map(str::to_string);
-        self.tables.push(style.or_else(|| self.cx.default_table()));
-        self.rows(tbl, &mut table);
-        self.tables.pop();
-        self.blocks.push(Block::Table(table));
     }
 
     fn rows(&mut self, parent: Node<'n>, table: &mut Table) {
@@ -496,10 +483,7 @@ impl<'c, 'p, 'n> Walker<'c, 'p, 'n> {
                     let outer = (std::mem::take(&mut self.blocks), std::mem::take(&mut self.sections), self.carry.take());
                     self.depth += 1;
                     self.blocks_of(c);
-                    if let Some(b) = self.carry.take() {
-                        let ps = self.cx.para_style(None, self.tables.last().and_then(|t| t.as_deref()));
-                        self.emit_paragraph(b, &ps, &PPr::default());
-                    }
+                    self.flush();
                     self.depth -= 1;
                     let inner = std::mem::replace(&mut self.blocks, outer.0);
                     (self.sections, self.carry) = (outer.1, outer.2);
@@ -515,7 +499,7 @@ impl<'c, 'p, 'n> Walker<'c, 'p, 'n> {
     /// A cell holds paragraphs only: nested tables and pictures become lines of text.
     fn flatten(&mut self, blocks: Vec<Block>) -> Vec<Paragraph> {
         let mut out = Vec::new();
-        let ps = self.cx.para_style(None, self.tables.last().and_then(|t| t.as_deref()));
+        let ps = self.para_style(None);
         let (fmt, _) = self.cx.run_fmt(&ps, None, None);
         let line = |text: String| {
             let spans = if text.is_empty() { vec![] } else { vec![Span { start: 0, end: text.len(), fmt: fmt.clone(), style: None }] };
@@ -549,7 +533,6 @@ fn floating(anchor: Node) -> String {
             _ => return None,
         })
     });
-    let mut out = format!("floating, {}", wrap.unwrap_or("in front of text"));
     let offset = |axis: &str| -> Option<String> {
         let pos = anchor.child(axis)?;
         if let Some(align) = pos.child("wp:align") {
@@ -558,8 +541,6 @@ fn floating(anchor: Node) -> String {
         let emu: i64 = pos.child("wp:posOffset")?.text().trim().parse().ok()?;
         Some(format!("{:.2} cm from {}", emu as f64 / 360_000.0, pos.attr("relativeFrom").unwrap_or("column")))
     };
-    if let (Some(h), Some(v)) = (offset("wp:positionH"), offset("wp:positionV")) {
-        out.push_str(&format!(", at {h} / {v}"));
-    }
-    out
+    let at = offset("wp:positionH").zip(offset("wp:positionV")).map(|(h, v)| format!(", at {h} / {v}"));
+    format!("floating, {}{}", wrap.unwrap_or("in front of text"), at.unwrap_or_default())
 }

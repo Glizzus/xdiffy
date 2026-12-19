@@ -1,9 +1,7 @@
 //! styles.xml + theme -> resolved `Style`s.
 
 use crate::model::Style;
-use crate::ooxml::xml::{attr, attr_bool, attr_num, flag};
-use quick_xml::Reader;
-use quick_xml::events::{BytesStart, Event};
+use crate::ooxml::xml::{Event, Reader, Tag};
 use std::collections::HashMap;
 
 const INDEXED: [&str; 64] = [
@@ -102,33 +100,22 @@ impl Theme {
     pub fn parse_prefix(xml: &[u8]) -> (Theme, bool) {
         let mut complete = false;
         let mut named: HashMap<String, String> = HashMap::new();
-        let mut reader = Reader::from_reader(xml);
+        let mut reader = Reader::new(xml);
         let mut in_scheme = false;
-        let mut slot: Option<String> = None;
+        let mut slot = String::new();
         loop {
-            match reader.read_event() {
-                Ok(Event::Start(e)) | Ok(Event::Empty(e)) => {
-                    let name = e.local_name();
-                    let name = name.as_ref();
-                    if name == b"clrScheme" {
-                        in_scheme = true;
-                    } else if in_scheme {
-                        match name {
-                            b"srgbClr" => {
-                                if let (Some(s), Some(v)) = (&slot, attr(&e, b"val")) {
-                                    named.entry(s.clone()).or_insert(v.to_ascii_uppercase());
-                                }
-                            }
-                            b"sysClr" => {
-                                if let (Some(s), Some(v)) = (&slot, attr(&e, b"lastClr")) {
-                                    named.entry(s.clone()).or_insert(v.to_ascii_uppercase());
-                                }
-                            }
-                            other => slot = Some(String::from_utf8_lossy(other).into_owned()),
+            match reader.event() {
+                Ok(Event::Start(e) | Event::Empty(e)) => match e.local() {
+                    b"clrScheme" => in_scheme = true,
+                    name @ (b"srgbClr" | b"sysClr") if in_scheme => {
+                        if let Some(v) = e.attr(if name == b"srgbClr" { b"val" } else { b"lastClr" }) {
+                            named.entry(slot.clone()).or_insert(v.to_ascii_uppercase());
                         }
                     }
-                }
-                Ok(Event::End(e)) if e.local_name().as_ref() == b"clrScheme" => {
+                    other if in_scheme => slot = String::from_utf8_lossy(other).into_owned(),
+                    _ => {}
+                },
+                Ok(Event::End(name)) if crate::ooxml::xml::local(name) == b"clrScheme" => {
                     complete = true;
                     break;
                 }
@@ -191,17 +178,17 @@ fn apply_tint(hex: &str, tint: f64) -> String {
 }
 
 /// Resolve a colour element (`rgb` / `theme` / `indexed` / `auto` attrs) to `#RRGGBB`.
-fn color(e: &BytesStart, theme: &Theme) -> String {
-    let tint: f64 = attr_num(e, b"tint").unwrap_or(0.0);
-    let base = if let Some(rgb) = attr(e, b"rgb") {
+fn color(e: &Tag, theme: &Theme) -> String {
+    let tint: f64 = e.num(b"tint").unwrap_or(0.0);
+    let base = if let Some(rgb) = e.attr(b"rgb") {
         let rgb = rgb.to_ascii_uppercase();
         if rgb.len() == 8 { rgb[2..].to_string() } else { rgb }
-    } else if let Some(t) = attr_num::<usize>(e, b"theme") {
+    } else if let Some(t) = e.num::<usize>(b"theme") {
         match theme.colors.get(t) {
             Some(c) => c.clone(),
             None => return format!("theme{t}"),
         }
-    } else if let Some(i) = attr_num::<usize>(e, b"indexed") {
+    } else if let Some(i) = e.num::<usize>(b"indexed") {
         match INDEXED.get(i) {
             Some(c) => c.to_string(),
             None => return String::new(), // 64/65: system colours == automatic
@@ -300,199 +287,75 @@ pub struct StyleSheet {
     pub dxfs: Vec<Dxf>,
 }
 
-#[derive(PartialEq, Clone, Copy)]
-enum Section {
-    None,
-    Fonts,
-    Fills,
-    Borders,
-    CellXfs,
-    Dxfs,
-    Other,
-}
+type Parsed<T> = Result<T, String>;
 
-pub fn parse(xml: &[u8], theme: &Theme) -> StyleSheet {
-    let mut num_fmts: HashMap<u32, String> = HashMap::new();
-    let mut fonts: Vec<Font> = Vec::new();
-    let mut fills: Vec<Fill> = Vec::new();
-    let mut borders: Vec<Border> = Vec::new();
-    let mut out = StyleSheet::default();
-
-    let mut section = Section::None;
-    let mut font = Font::default();
-    let mut fill = Fill::default();
-    let mut border = Border::default();
-    let mut side: Option<usize> = None;
-    let mut dxf = Dxf::default();
-    let mut xf: Option<Style> = None;
-
-    let fmt_of =
-        |num_fmts: &HashMap<u32, String>, id: u32| -> String { num_fmts.get(&id).cloned().unwrap_or_else(|| builtin_fmt(id).to_string()) };
-
-    let mut reader = Reader::from_reader(xml);
-    loop {
-        let ev = match reader.read_event() {
-            Ok(Event::Eof) | Err(_) => break,
-            Ok(ev) => ev,
-        };
-        let (e, empty) = match &ev {
-            Event::Start(e) => (e, false),
-            Event::Empty(e) => (e, true),
-            Event::End(e) => {
-                match e.local_name().as_ref() {
-                    b"fonts" | b"fills" | b"borders" | b"cellXfs" | b"dxfs" | b"cellStyleXfs" | b"cellStyles" => section = Section::None,
-                    b"font" => match section {
-                        Section::Fonts => fonts.push(std::mem::take(&mut font)),
-                        Section::Dxfs => dxf.font = Some(std::mem::take(&mut font)),
-                        _ => {}
-                    },
-                    b"fill" => match section {
-                        Section::Fills => fills.push(std::mem::take(&mut fill)),
-                        Section::Dxfs => dxf.fill = Some(std::mem::take(&mut fill)),
-                        _ => {}
-                    },
-                    b"border" => {
-                        side = None;
-                        match section {
-                            Section::Borders => borders.push(std::mem::take(&mut border)),
-                            Section::Dxfs => {
-                                dxf.border = border.iter().any(|s| !s.is_empty());
-                                border = Border::default();
-                            }
-                            _ => {}
-                        }
-                    }
-                    b"dxf" => out.dxfs.push(std::mem::take(&mut dxf)),
-                    b"xf" => {
-                        if let Some(s) = xf.take() {
-                            out.styles.push(s);
-                        }
-                    }
-                    b"left" | b"right" | b"top" | b"bottom" | b"start" | b"end" | b"diagonal" => side = None,
-                    _ => {}
-                }
-                continue;
-            }
-            _ => continue,
-        };
-        let name = e.local_name();
-        match name.as_ref() {
-            b"fonts" => section = Section::Fonts,
-            b"fills" => section = Section::Fills,
-            b"borders" => section = Section::Borders,
-            b"cellXfs" => section = Section::CellXfs,
-            b"dxfs" => section = Section::Dxfs,
-            b"cellStyleXfs" | b"cellStyles" => section = Section::Other,
-            b"numFmt" => {
-                if let (Some(id), Some(code)) = (attr_num::<u32>(e, b"numFmtId"), attr(e, b"formatCode")) {
-                    if section == Section::Dxfs {
-                        dxf.num_fmt = Some(code);
-                    } else {
-                        num_fmts.insert(id, code);
-                    }
-                }
-            }
-            b"font" => {
-                font = Font::default();
-                if empty {
-                    match section {
-                        Section::Fonts => fonts.push(Font::default()),
-                        Section::Dxfs => dxf.font = Some(Font::default()),
-                        _ => {}
-                    }
-                }
-            }
-            b"b" => font.bold = flag(e),
-            b"i" => font.italic = flag(e),
-            b"strike" => font.strike = flag(e),
-            b"u" => font.underline = attr(e, b"val").map(|v| v != "none").unwrap_or(true),
-            b"sz" => font.size = attr(e, b"val").unwrap_or_default(),
-            b"name" => font.name = attr(e, b"val").unwrap_or_default(),
-            b"fill" => {
-                fill = Fill::default();
-                if empty && section == Section::Fills {
-                    fills.push(Fill::default());
-                }
-            }
-            b"patternFill" => fill.pattern = attr(e, b"patternType").unwrap_or_default(),
-            b"gradientFill" => fill.gradient = true,
-            b"fgColor" => fill.fg = color(e, theme),
-            b"bgColor" => fill.bg = color(e, theme),
-            b"border" => {
-                border = Border::default();
-                if empty && section == Section::Borders {
-                    borders.push(Border::default());
-                }
-            }
-            b"left" | b"right" | b"top" | b"bottom" | b"start" | b"end" | b"diagonal" => {
-                let idx = match name.as_ref() {
-                    b"left" | b"start" => Some(0),
-                    b"right" | b"end" => Some(1),
-                    b"top" => Some(2),
-                    b"bottom" => Some(3),
-                    _ => None,
-                };
-                if let Some(i) = idx {
-                    border[i] = attr(e, b"style").filter(|s| s != "none").unwrap_or_default();
-                }
-                side = if empty { None } else { idx };
-            }
-            b"color" => {
-                let c = color(e, theme);
-                if let Some(i) = side {
-                    if !border[i].is_empty() && !c.is_empty() && c != "#000000" {
-                        border[i] = format!("{} {c}", border[i]);
-                    }
-                } else if !fill.gradient {
-                    font.color = c;
-                }
-            }
-            b"xf" if section == Section::CellXfs => {
-                let mut s = Style::default();
-                let f = attr_num::<usize>(e, b"fontId").and_then(|i| fonts.get(i)).cloned().unwrap_or_default();
-                s.font = f.name;
-                s.size = f.size;
-                s.bold = f.bold;
-                s.italic = f.italic;
-                s.underline = f.underline;
-                s.strike = f.strike;
-                s.color = if f.color == "#000000" { String::new() } else { f.color };
-                if let Some(fl) = attr_num::<usize>(e, b"fillId").and_then(|i| fills.get(i)) {
-                    s.fill = fl.describe(false);
-                }
-                if let Some(b) = attr_num::<usize>(e, b"borderId").and_then(|i| borders.get(i)) {
-                    s.border = b.clone();
-                }
-                s.num_fmt = fmt_of(&num_fmts, attr_num(e, b"numFmtId").unwrap_or(0));
-                if s.num_fmt.eq_ignore_ascii_case("general") {
-                    s.num_fmt.clear();
-                }
-                s.is_date = is_date_format(&s.num_fmt);
-                if empty {
-                    out.styles.push(s);
-                } else {
-                    xf = Some(s);
-                }
-            }
-            b"alignment" => {
-                if let Some(s) = xf.as_mut() {
-                    s.halign = attr(e, b"horizontal").filter(|v| v != "general").unwrap_or_default();
-                    s.valign = attr(e, b"vertical").filter(|v| v != "bottom").unwrap_or_default();
-                    s.wrap = attr_bool(e, b"wrapText").unwrap_or(false);
-                    s.shrink = attr_bool(e, b"shrinkToFit").unwrap_or(false);
-                    s.indent = attr_num(e, b"indent").unwrap_or(0);
-                    s.rotation = attr_num(e, b"textRotation").unwrap_or(0);
-                }
-            }
-            b"protection" => {
-                if let Some(s) = xf.as_mut() {
-                    s.unlocked = attr_bool(e, b"locked") == Some(false);
-                    s.formula_hidden = attr_bool(e, b"hidden").unwrap_or(false);
-                }
-            }
+fn font(r: &mut Reader, open: bool, theme: &Theme) -> Parsed<Font> {
+    let (mut font, depth) = (Font::default(), r.depth());
+    while open && let Some((e, _)) = r.child(depth)? {
+        match e.local() {
+            b"b" => font.bold = e.on(),
+            b"i" => font.italic = e.on(),
+            b"strike" => font.strike = e.on(),
+            b"u" => font.underline = e.attr(b"val").is_none_or(|v| v != "none"),
+            b"sz" => font.size = e.attr(b"val").unwrap_or_default(),
+            b"name" => font.name = e.attr(b"val").unwrap_or_default(),
+            b"color" => font.color = color(&e, theme),
             _ => {}
         }
     }
+    Ok(font)
+}
+
+fn fill(r: &mut Reader, open: bool, theme: &Theme) -> Parsed<Fill> {
+    let (mut fill, depth) = (Fill::default(), r.depth());
+    while open && let Some((e, _)) = r.child(depth)? {
+        match e.local() {
+            b"patternFill" => fill.pattern = e.attr(b"patternType").unwrap_or_default(),
+            b"gradientFill" => fill.gradient = true,
+            b"fgColor" => fill.fg = color(&e, theme),
+            b"bgColor" => fill.bg = color(&e, theme),
+            _ => {}
+        }
+    }
+    Ok(fill)
+}
+
+fn border(r: &mut Reader, open: bool, theme: &Theme) -> Parsed<Border> {
+    let (mut border, depth) = (Border::default(), r.depth());
+    // The side whose colour may follow.
+    let mut side: Option<usize> = None;
+    while open && let Some((e, open)) = r.child(depth)? {
+        let index = match e.local() {
+            b"left" | b"start" => 0,
+            b"right" | b"end" => 1,
+            b"top" => 2,
+            b"bottom" => 3,
+            b"color" => {
+                let c = color(&e, theme);
+                if let Some(i) = side
+                    && !border[i].is_empty()
+                    && !c.is_empty()
+                    && c != "#000000"
+                {
+                    border[i] = format!("{} {c}", border[i]);
+                }
+                continue;
+            }
+            _ => {
+                side = None;
+                continue;
+            }
+        };
+        border[index] = e.attr(b"style").filter(|s| s != "none").unwrap_or_default();
+        side = open.then_some(index);
+    }
+    Ok(border)
+}
+
+pub fn parse(xml: &[u8], theme: &Theme) -> StyleSheet {
+    let mut out = StyleSheet::default();
+    // A stylesheet that stops making sense is read as far as it did.
+    let _ = read(&mut Reader::new(xml), theme, &mut out);
     // A font without an explicit name/size renders with the workbook default.
     if let Some(base) = out.styles.first().cloned() {
         for s in out.styles.iter_mut().skip(1) {
@@ -505,6 +368,84 @@ pub fn parse(xml: &[u8], theme: &Theme) -> StyleSheet {
         }
     }
     out
+}
+
+fn read(r: &mut Reader, theme: &Theme, out: &mut StyleSheet) -> Parsed<()> {
+    let mut num_fmts: HashMap<u32, String> = HashMap::new();
+    let (mut fonts, mut fills, mut borders) = (Vec::new(), Vec::new(), Vec::new());
+    // The list being read: a child of the root.
+    let mut section: &[u8] = b"";
+    while let Some((e, open)) = r.child(0)? {
+        let inside = r.depth();
+        if inside == 1 + usize::from(open) {
+            section = e.local();
+            continue;
+        }
+        match (e.local(), section) {
+            (b"numFmt", _) => {
+                if let (Some(id), Some(code)) = (e.num::<u32>(b"numFmtId"), e.attr(b"formatCode")) {
+                    num_fmts.insert(id, code);
+                }
+            }
+            (b"font", b"fonts") => fonts.push(font(r, open, theme)?),
+            (b"fill", b"fills") => fills.push(fill(r, open, theme)?),
+            (b"border", b"borders") => borders.push(border(r, open, theme)?),
+            (b"dxf", _) => {
+                let mut dxf = Dxf::default();
+                while open && let Some((e, open)) = r.child(inside)? {
+                    match e.local() {
+                        b"font" => dxf.font = Some(font(r, open, theme)?),
+                        b"fill" => dxf.fill = Some(fill(r, open, theme)?),
+                        b"border" => dxf.border = border(r, open, theme)?.iter().any(|s| !s.is_empty()),
+                        b"numFmt" => dxf.num_fmt = e.attr(b"formatCode").filter(|_| e.num::<u32>(b"numFmtId").is_some()).or(dxf.num_fmt),
+                        _ => {}
+                    }
+                }
+                out.dxfs.push(dxf);
+            }
+            (b"xf", b"cellXfs") => {
+                let f: Font = e.num::<usize>(b"fontId").and_then(|i| fonts.get(i)).cloned().unwrap_or_default();
+                let mut s = Style {
+                    font: f.name,
+                    size: f.size,
+                    bold: f.bold,
+                    italic: f.italic,
+                    underline: f.underline,
+                    strike: f.strike,
+                    color: if f.color == "#000000" { String::new() } else { f.color },
+                    fill: e.num::<usize>(b"fillId").and_then(|i| fills.get(i)).map(|f: &Fill| f.describe(false)).unwrap_or_default(),
+                    border: e.num::<usize>(b"borderId").and_then(|i| borders.get(i)).cloned().unwrap_or_default(),
+                    ..Default::default()
+                };
+                let id = e.num(b"numFmtId").unwrap_or(0);
+                s.num_fmt = num_fmts.get(&id).cloned().unwrap_or_else(|| builtin_fmt(id).to_string());
+                if s.num_fmt.eq_ignore_ascii_case("general") {
+                    s.num_fmt.clear();
+                }
+                s.is_date = is_date_format(&s.num_fmt);
+                while open && let Some((e, _)) = r.child(inside)? {
+                    match e.local() {
+                        b"alignment" => {
+                            s.halign = e.attr(b"horizontal").filter(|v| v != "general").unwrap_or_default();
+                            s.valign = e.attr(b"vertical").filter(|v| v != "bottom").unwrap_or_default();
+                            s.wrap = e.flag(b"wrapText").unwrap_or(false);
+                            s.shrink = e.flag(b"shrinkToFit").unwrap_or(false);
+                            s.indent = e.num(b"indent").unwrap_or(0);
+                            s.rotation = e.num(b"textRotation").unwrap_or(0);
+                        }
+                        b"protection" => {
+                            s.unlocked = e.flag(b"locked") == Some(false);
+                            s.formula_hidden = e.flag(b"hidden").unwrap_or(false);
+                        }
+                        _ => {}
+                    }
+                }
+                out.styles.push(s);
+            }
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
