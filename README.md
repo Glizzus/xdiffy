@@ -88,6 +88,17 @@ name.
 
 ## Install
 
+Prebuilt binaries for Linux (x86_64, static), macOS (Apple silicon and Intel)
+and Windows (x86_64) are attached to each
+[GitHub release](https://github.com/Glizzus/xdiffy/releases). With
+[mise](https://mise.jdx.dev):
+
+```sh
+mise use -g github:Glizzus/xdiffy
+```
+
+Or build from source:
+
 ```sh
 cargo install --locked --git https://github.com/Glizzus/xdiffy                # latest
 cargo install --locked --git https://github.com/Glizzus/xdiffy --rev 82871efbc958  # an exact commit

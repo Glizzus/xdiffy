@@ -1,10 +1,23 @@
-# Push a tag like v0.1.0 to build binaries and attach them to a GitHub release.
+# Push a tag like v0.1.0 to build binaries and publish them as a GitHub release.
+#
+# Every platform gets one archive named for its target triple, with the xdiffy
+# binary at the archive root, plus a SHA256SUMS file covering all of them. The
+# names never carry the version, so mise's github backend
+# ("github:Glizzus/xdiffy" = "latest") picks the right asset by OS and
+# architecture, and the latest/download URLs stay stable between releases.
+#
+# Pull requests that change this file, and a manual run from the Actions tab,
+# build and package everything as workflow artifacts without publishing, so a
+# broken release build shows up before a tag is pushed.
 name: Release
 on:
   push:
     tags: ["v*"]
+  pull_request:
+    paths: [".github/workflows/release.yml"]
+  workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
 env:
   # Release binaries are built for size: a pinned nightly rebuilds the standard
   # library without backtraces and panic messages (a panic just aborts), which
@@ -14,34 +27,85 @@ env:
 jobs:
   build:
     strategy:
+      fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-latest, target: x86_64-unknown-linux-musl, ext: "" }
-          - { os: macos-latest, target: aarch64-apple-darwin, ext: "" }
-          - { os: macos-latest, target: x86_64-apple-darwin, ext: "" }
-          - { os: windows-latest, target: x86_64-pc-windows-msvc, ext: ".exe" }
+          # run: the runner can execute this target, so the binary gets a smoke test.
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-musl, run: true }
+          - { os: macos-latest, target: aarch64-apple-darwin, run: true }
+          - { os: macos-latest, target: x86_64-apple-darwin, run: false }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, run: true }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - name: Tag matches Cargo.toml
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error title=Version mismatch::Tag $GITHUB_REF_NAME does not match Cargo.toml version $version"
+            exit 1
+          fi
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.NIGHTLY }}
           targets: ${{ matrix.target }}
           components: rust-src
-      - if: contains(matrix.target, 'musl')
-        run: sudo apt-get update && sudo apt-get install -y musl-tools
-      - run: cargo build --release --locked --target ${{ matrix.target }} -Zbuild-std=std,panic_abort -Zbuild-std-features=optimize_for_size
+      - name: Build
+        shell: bash # PowerShell on Windows splits -Zbuild-std=std,panic_abort at the comma
+        run: cargo build --release --locked --target ${{ matrix.target }} -Zbuild-std=std,panic_abort -Zbuild-std-features=optimize_for_size
+      - name: Smoke test
+        if: matrix.run
+        shell: bash
+        run: target/${{ matrix.target }}/release/xdiffy --version
       - name: Package
         shell: bash
         run: |
-          name="xdiffy-${GITHUB_REF_NAME}-${{ matrix.target }}"
-          mkdir "$name"
-          cp "target/${{ matrix.target }}/release/xdiffy${{ matrix.ext }}" README.md LICENSE "$name/"
-          tar -czf "$name.tar.gz" "$name"
-      - name: Upload to the release
-        shell: bash
+          name="xdiffy-${{ matrix.target }}"
+          mkdir dist
+          cp README.md LICENSE dist/
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            cp "target/${{ matrix.target }}/release/xdiffy.exe" dist/
+            (cd dist && 7z a "../$name.zip" xdiffy.exe README.md LICENSE)
+          else
+            cp "target/${{ matrix.target }}/release/xdiffy" dist/
+            tar -C dist -czf "$name.tar.gz" xdiffy README.md LICENSE
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xdiffy-${{ matrix.target }}
+          path: |
+            xdiffy-${{ matrix.target }}.tar.gz
+            xdiffy-${{ matrix.target }}.zip
+          if-no-files-found: error
+
+  # One job publishes everything at once, so a release never goes out with some
+  # platforms missing and the build jobs never race to create it.
+  publish:
+    needs: build
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: xdiffy-*
+          merge-multiple: true
+          path: dist
+      - name: Checksums
+        working-directory: dist
+        run: |
+          sha256sum xdiffy-* > SHA256SUMS
+          cat SHA256SUMS
+      - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --generate-notes
-          gh release upload "$GITHUB_REF_NAME" xdiffy-*.tar.gz --clobber
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes
+          fi
