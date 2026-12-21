@@ -1,11 +1,19 @@
-# Copy to .github/workflows/spreadsheet-diff.yml in a repository that tracks
-# .xlsx files. On every pull request that touches a workbook it attaches a
-# readable diff to each changed workbook in the "Files changed" tab (and keeps
-# it updated), since GitHub itself only shows "Binary file not shown".
-name: Spreadsheet diff
+# Copy to .github/workflows/office-diff.yml in a repository that tracks Excel
+# workbooks (.xlsx) or Word documents (.docx). On every pull request that
+# touches one it attaches a readable diff to each changed file in the "Files
+# changed" tab (and keeps it updated), since GitHub itself only shows "Binary
+# file not shown".
+name: Office file diff
 on:
   pull_request:
-    paths: ["**/*.xlsx", "**/*.xlsm", "**/*.xltx"]
+    paths:
+      - "**/*.xlsx"
+      - "**/*.xlsm"
+      - "**/*.xltx"
+      - "**/*.docx"
+      - "**/*.docm"
+      - "**/*.dotx"
+      - "**/*.dotm"
 permissions:
   contents: read
   pull-requests: write
@@ -15,20 +23,23 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0 # the base commit is needed to read the old workbooks
+          fetch-depth: 0 # the base commit is needed to read the old files
 
       # Pinned to an exact commit, so the tool cannot change underneath you.
       # To upgrade, replace the hash with a newer commit from the xdiffy repo.
       # Builds from source (about a minute).
       - name: Install xdiffy
-        run: cargo install --locked --git https://github.com/Glizzus/xdiffy --rev 82871efbc958f7fa20d9631171554163d03dfe11
+        run: cargo install --locked --git https://github.com/Glizzus/xdiffy --rev baeb2b16d67d554ecd9e7fa33b23e346b7a3505f
 
-      - name: Diff changed workbooks
+      # xdiffy tells a workbook from a document by its contents, so one loop
+      # serves both. To cover fewer file types, trim this list and `paths` above.
+      - name: Diff changed workbooks and documents
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           out="$RUNNER_TEMP/xdiffy"; mkdir -p "$out"; n=0
-          git diff --name-status --no-renames -z "$BASE" HEAD -- '*.xlsx' '*.xlsm' '*.xltx' |
+          git diff --name-status --no-renames -z "$BASE" HEAD -- \
+            '*.xlsx' '*.xlsm' '*.xltx' '*.docx' '*.docm' '*.dotx' '*.dotm' |
           while IFS= read -r -d '' status && IFS= read -r -d '' path; do
             case "$status" in
               A) old=/dev/null;     new="$path" ;;
@@ -45,9 +56,9 @@ jobs:
             } > "$out/$n.md"
           done
 
-      # One comment per workbook, attached to the file itself. A later push
+      # One comment per file, attached to the file itself. A later push
       # edits the existing comment instead of adding another.
-      - name: Comment on each changed workbook
+      - name: Comment on each changed file
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
